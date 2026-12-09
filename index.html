@@ -305,8 +305,10 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
         <option value="auto">자동 (빠름)</option><option value="CPU">호환 (느리지만 안정적)</option>
       </select>
     </label>
-    <label>인식 정보 표시 <input type="checkbox" id="s-debug" style="width:22px;height:22px;accent-color:var(--pink)"></label>
-    <div class="tiny">손이 전혀 안 잡히면 처리 방식을 "호환"으로 바꿔 보세요. 인식 정보를 켜면 손가락별 인식 상태와 처리 속도가 화면에 표시됩니다.</div>
+    <div class="tiny">손이 전혀 안 잡히면 처리 방식을 "호환"으로 바꿔 보세요.</div>
+    <label>타격 진동 <input type="checkbox" id="s-vib" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <label>화면 흔들림 <input type="checkbox" id="s-shake" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <div class="tiny">진동은 지원하는 폰(안드로이드 Chrome 등)에서만 동작합니다.</div>
     <div class="tiny" id="set-msg" style="min-height:1.5em;color:var(--scissors)"></div>
     <div class="row" style="margin-top:8px">
       <button class="btn ghost" id="btn-calib-cam">📷 카메라 자동 보정</button>

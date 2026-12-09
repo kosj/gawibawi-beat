@@ -102,16 +102,25 @@ export class AudioEngine {
     const g = this.ctx.createGain(); this._env(g, t, 0.002, dur, vol);
     s.connect(f); f.connect(g); g.connect(this.sfx); s.start(t);
   }
-  // 동작마다 다른 타격음: 바위=탐, 가위=스틱, 보=클랩
-  hit(g, judge) {
+  // 타격음: [묵직한 저음] + [동작별 음색] + [콤보가 이어질수록 올라가는 음] 을 겹친다
+  hit(g, judge, combo = 0) {
     if (!this.ctx) return;
-    const v = judge === 'perfect' ? 0.5 : judge === 'great' ? 0.4 : 0.28;
-    if (g === 'R') { this.tone(190, 0.16, 'sine', v, 0, 70); this.noise(0.03, v * 0.4, 800); }
-    else if (g === 'S') { this.tone(1500, 0.05, 'triangle', v * 0.7); this.noise(0.04, v * 0.6, 5000); }
-    else { this.noise(0.09, v * 0.9, 1200); this.noise(0.05, v * 0.5, 1200, 0.012); }
-    if (judge === 'perfect') this.tone(1760, 0.12, 'sine', 0.12);
+    const perfect = judge === 'perfect';
+    const v = perfect ? 0.5 : judge === 'great' ? 0.4 : 0.28;
+    this.tone(150, 0.1, 'sine', v * 0.9, 0, 48);                      // 몸으로 느껴지는 '쿵'
+    if (g === 'R') { this.tone(190, 0.16, 'sine', v, 0, 70); this.noise(0.03, v * 0.45, 800); }          // 바위=탐
+    else if (g === 'S') { this.tone(1500, 0.05, 'triangle', v * 0.7); this.noise(0.04, v * 0.65, 5000); } // 가위=스틱
+    else { this.noise(0.09, v * 0.9, 1200); this.noise(0.05, v * 0.5, 1200, 0.012); }                    // 보=클랩
+    if (judge !== 'good') { // 5음 음계를 따라 한 칸씩 올라가다 15번째에서 되돌아온다
+      const PENT = [0, 2, 4, 7, 9], st = Math.max(0, combo - 1) % 15;
+      const f = 523.25 * 2 ** ((PENT[st % 5] + 12 * Math.floor(st / 5)) / 12);
+      this.tone(f, perfect ? 0.16 : 0.1, 'triangle', perfect ? 0.17 : 0.1);
+      if (perfect) { this.tone(f * 2, 0.1, 'sine', 0.07, 0.02); this.noise(0.05, 0.1, 7000); }
+    }
   }
   miss() { this.tone(110, 0.18, 'sawtooth', 0.12, 0, 60); }
+  comboBreak() { this.tone(240, 0.4, 'sawtooth', 0.2, 0, 50); this.tone(90, 0.3, 'sine', 0.4, 0, 40); this.noise(0.14, 0.22, 300); }
+  miniCheer() { [0, 7, 12].forEach((sm, i) => this.tone(784 * 2 ** (sm / 12), 0.1, 'triangle', 0.14, i * 0.04)); }
   click(accent) { this.tone(accent ? 1320 : 880, 0.06, 'square', 0.25); }
   clickAt(songT, accent) { // 곡 시간에 맞춰 예약(보정용 메트로놈)
     const when = this.t0 + songT - this.ctx.currentTime;
@@ -120,7 +129,15 @@ export class AudioEngine {
   ui() { this.tone(660, 0.07, 'triangle', 0.2); }
   confirm() { this.tone(523, 0.09, 'triangle', 0.25); this.tone(784, 0.14, 'triangle', 0.25, 0.07); }
   count(go) { go ? (this.tone(1047, 0.35, 'square', 0.22), this.tone(1568, 0.35, 'triangle', 0.18)) : this.tone(523, 0.12, 'square', 0.2); }
-  milestone(level) { [0, 4, 7, 12].forEach((s, i) => this.tone(660 * 2 ** ((s + level * 2) / 12), 0.12, 'triangle', 0.16, i * 0.05)); }
+  // 콤보 고지: 폭발음 + 심벌 + 올라가는 아르페지오, 높은 단계에서는 환호
+  milestone(level, tier = 1) {
+    if (!this.ctx) return;
+    this.tone(95, 0.55, 'sine', 0.6, 0, 32);
+    this.noise(0.3, 0.3, 150); this.noise(1.1, 0.12 + 0.03 * tier, 5000);
+    const root = 523.25 * 2 ** ((Math.max(0, level) % 6) / 12);
+    [0, 4, 7, 12, 16, 19, 24].slice(0, 4 + Math.min(3, tier)).forEach((sm, i) => this.tone(root * 2 ** (sm / 12), 0.16, 'triangle', 0.18, 0.05 + i * 0.05));
+    if (tier >= 3) this.playSample('cheer', 0.45);
+  }
   fanfare(good) {
     const seq = good ? [0, 4, 7, 12, 16, 19, 24] : [0, 3, 7, 3, 0];
     seq.forEach((s, i) => this.tone(392 * 2 ** (s / 12), good ? 0.22 : 0.3, good ? 'triangle' : 'sine', 0.22, i * (good ? 0.09 : 0.16)));
