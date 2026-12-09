@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>가위바위비트!</title>
+<meta name="claude:search" content="가위바위비트는 웹캠으로 손동작(가위·바위·보)을 인식해 음악 박자에 맞춰 노트를 치는 2D 리듬 게임입니다. 곡과 난이도를 고른 뒤 양손 제스처나 터치·키보드로 떨어지는 노트를 맞춥니다. 네온 아케이드 무대 분위기이며, 모션 인식 리듬 게임, 제스처 리듬 액션으로도 부를 수 있습니다.">
+<meta name="description" content="웹캠 손동작으로 즐기는 가위바위보 리듬 게임">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&family=Russo+One&display=swap" rel="stylesheet">
+<style>
+/* 네온 아케이드 무대: 짙은 남색 바탕에 마젠타·시안·노랑 3색(=가위바위보 색) 포인트 */
+:root{
+  --bg:#0b0720; --panel:rgba(22,12,52,.82); --line:rgba(255,255,255,.14);
+  --ink:#fff; --dim:#b9b0d9; --rock:#ff5c7a; --scissors:#ffd23f; --paper:#35e0ff; --violet:#8b5cff; --pink:#ff3fa4;
+  --disp:"Black Han Sans","Jua",sans-serif; --ui:"Jua","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --num:"Russo One","Black Han Sans",sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--ui);overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+#cam{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:14px;text-align:center}
+.screen.on{display:flex;animation:scr .35s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes scr{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background:none}
+.btn{font-size:clamp(17px,2.6vmin,24px);padding:.7em 1.4em;border-radius:999px;background:linear-gradient(135deg,var(--pink),var(--violet));box-shadow:0 6px 0 rgba(0,0,0,.35),0 0 24px rgba(255,63,164,.45);transition:transform .08s,filter .15s;min-height:48px}
+.btn:active{transform:translateY(4px);box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.btn.alt{background:linear-gradient(135deg,#1fb6ff,#35e0ff);color:#06213a;box-shadow:0 6px 0 rgba(0,0,0,.35),0 0 24px rgba(53,224,255,.4)}
+.btn.ghost{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 2px var(--line);font-size:clamp(14px,2vmin,18px)}
+.btn:disabled{filter:grayscale(1) brightness(.6);cursor:default}
+.row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:18px}
+.tiny{font-size:13px;color:var(--dim);line-height:1.5}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<video id="cam" playsinline muted></video>
+
+<!-- 타이틀 -->
+<style>
+#scr-title .logo{font-family:var(--disp);font-size:clamp(46px,13vmin,120px);line-height:.95;letter-spacing:.01em;margin:0;
+  background:linear-gradient(180deg,#fff 10%,#ffe9a8 45%,#ff7ac3 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 5px 0 #4a1b8f) drop-shadow(0 0 26px rgba(255,63,164,.65));animation:bob 1.2s ease-in-out infinite}
+#scr-title .logo b{font-weight:400;display:inline-block}
+#scr-title .sub{font-size:clamp(15px,2.6vmin,22px);color:#ffe9f6;text-shadow:0 2px 8px #000}
+#scr-title .trio{display:flex;gap:clamp(8px,3vmin,26px);align-items:flex-end}
+#scr-title .trio img{width:clamp(56px,13vmin,110px);filter:drop-shadow(0 0 14px var(--c))}
+#scr-title .trio img:nth-child(1){--c:var(--rock);animation:bob 1.2s -.1s ease-in-out infinite}
+#scr-title .trio img:nth-child(2){--c:var(--pink);width:clamp(84px,20vmin,170px);animation:bob .6s ease-in-out infinite}
+#scr-title .trio img:nth-child(3){--c:var(--scissors);animation:bob 1.2s -.5s ease-in-out infinite}
+#scr-title .trio img:nth-child(4){--c:var(--paper);animation:bob 1.2s -.9s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+.notice{max-width:560px;padding:10px 14px;border-radius:14px;background:rgba(255,210,63,.16);border:1px solid rgba(255,210,63,.7);color:#ffe9a8;font-size:14px;line-height:1.5}
+</style>
+<section class="screen on" id="scr-title">
+  <h1 class="logo">가위바위<b>비트!</b></h1>
+  <div class="sub">손동작으로 박자를 잡는 웹캠 리듬 게임</div>
+  <div class="trio">
+    <img src="assets/img/hand_rock.png" alt="바위">
+    <img src="assets/img/mascot_idle.png" alt="마스코트">
+    <img src="assets/img/hand_scissors.png" alt="가위">
+    <img src="assets/img/hand_paper.png" alt="보">
+  </div>
+  <div class="row">
+    <button class="btn" id="btn-cam">📷 카메라로 플레이</button>
+    <button class="btn alt" id="btn-touch">👆 터치·키보드로 플레이</button>
+  </div>
+  <div class="row">
+    <button class="btn ghost" id="btn-settings">⚙ 설정·판정 보정</button>
+  </div>
+  <div class="tiny" id="title-note">카메라 영상은 기기 안에서만 처리되고 어디에도 전송되지 않습니다.</div>
+  <div class="notice" id="title-warn" hidden></div>
+</section>
+
+<!-- 카메라 준비(단계 표시·오류 안내) -->
+<style>
+#scr-camsetup{background:rgba(6,3,20,.8)}
+#scr-camsetup .panel{width:100%;max-width:520px;text-align:left}
+#scr-camsetup h3{font-family:var(--disp);font-weight:400;font-size:clamp(22px,4.4vmin,30px);margin:0 0 10px;text-align:center}
+#cam-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#cam-steps li{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);font-size:16px;color:var(--dim)}
+#cam-steps li::before{content:"○";font-family:var(--num);width:1.2em;text-align:center}
+#cam-steps li.doing{color:#fff;box-shadow:inset 0 0 0 2px var(--paper)}
+#cam-steps li.doing::before{content:"◌";animation:spin 1s linear infinite;color:var(--paper)}
+#cam-steps li.done{color:#fff}
+#cam-steps li.done::before{content:"✓";color:#5dffa9}
+#cam-steps li.fail{color:#fff;box-shadow:inset 0 0 0 2px var(--rock)}
+#cam-steps li.fail::before{content:"✕";color:var(--rock)}
+@keyframes spin{to{transform:rotate(360deg)}}
+#cam-msg{margin:12px 0 4px;font-size:15px;line-height:1.6;min-height:3em}
+#cam-msg b{color:var(--scissors);font-weight:400}
+#cam-raw{font-size:11px;color:var(--dim);word-break:break-all}
+#camchip{position:fixed;left:10px;bottom:max(10px,env(safe-area-inset-bottom));padding:6px 12px;border-radius:999px;font-size:13px;background:rgba(6,3,20,.78);border:1px solid var(--line);z-index:5;pointer-events:none}
+#camchip[data-state=ok]{color:#5dffa9;border-color:#5dffa9}
+#camchip[data-state=warn]{color:var(--scissors);border-color:var(--scissors)}
+#camchip[data-state=bad]{color:var(--rock);border-color:var(--rock)}
+</style>
+<section class="screen" id="scr-camsetup">
+  <div class="panel">
+    <h3>카메라 준비</h3>
+    <ol id="cam-steps">
+      <li data-st="camera">카메라 권한 받고 켜기</li>
+      <li data-st="library">손 인식 프로그램 내려받기</li>
+      <li data-st="model">손 인식 모델 내려받기 (약 8MB)</li>
+    </ol>
+    <div id="cam-msg"></div>
+    <div id="cam-raw"></div>
+    <div class="row" id="cam-actions" style="margin-top:10px" hidden>
+      <button class="btn ghost" id="btn-cam-retry">다시 시도</button>
+      <button class="btn alt" id="btn-cam-touch">터치·키보드로 플레이</button>
+    </div>
+  </div>
+</section>
+<div id="camchip" hidden></div>
+
+<!-- 곡 선택 -->
+<style>
+#scr-select{justify-content:flex-start;padding-top:max(14px,env(safe-area-inset-top))}
+#scr-select h2{font-family:var(--disp);font-weight:400;font-size:clamp(24px,5vmin,40px);margin:0;text-shadow:0 0 18px var(--violet)}
+#songs{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;width:100%;max-width:1100px;padding:8px 6px 14px;min-width:0;scrollbar-width:thin}
+.song{flex:0 0 auto;width:clamp(128px,24vmin,190px);scroll-snap-align:center;border-radius:18px;padding:8px;background:rgba(255,255,255,.06);border:2px solid transparent;transition:transform .15s,border-color .15s;text-align:left}
+.song:first-child{margin-left:auto}.song:last-child{margin-right:auto}
+.song img{width:100%;aspect-ratio:1;border-radius:12px;display:block;object-fit:cover}
+.song .t{font-size:15px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .a{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song.sel{border-color:var(--scissors);transform:translateY(-4px);box-shadow:0 0 26px rgba(255,210,63,.45);background:rgba(255,255,255,.12)}
+#detail{width:100%;max-width:720px;display:flex;flex-direction:column;gap:12px;align-items:center}
+#detail .name{font-family:var(--disp);font-size:clamp(22px,4.6vmin,36px)}
+#diffs{display:flex;gap:10px;width:100%;justify-content:center}
+.diff{flex:1;max-width:190px;border-radius:16px;padding:10px 6px;background:rgba(255,255,255,.06);border:2px solid var(--line);line-height:1.25}
+.diff b{display:block;font-family:var(--num);font-weight:400;font-size:clamp(16px,3vmin,22px);color:var(--c)}
+.diff i{font-style:normal;font-size:12px;color:var(--dim);display:block}
+.diff .lv{font-family:var(--num);font-size:clamp(20px,4vmin,30px)}
+.diff.sel{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);box-shadow:0 0 20px color-mix(in srgb,var(--c) 45%,transparent)}
+#best{font-size:14px;color:var(--dim);min-height:1.4em}
+</style>
+<section class="screen" id="scr-select">
+  <h2>곡 선택</h2>
+  <div id="songs"></div>
+  <div class="panel" id="detail">
+    <div><div class="name" id="d-name"></div><div class="tiny" id="d-meta"></div></div>
+    <div id="diffs"></div>
+    <div id="best"></div>
+    <div class="row">
+      <button class="btn ghost" id="btn-back-title">← 처음으로</button>
+      <button class="btn" id="btn-go">시작!</button>
+    </div>
+  </div>
+  <input type="file" id="file" accept="audio/*" hidden>
+</section>
+
+<!-- 준비(동작 확인) -->
+<style>
+#scr-ready{justify-content:flex-end;padding-bottom:max(18px,env(safe-area-inset-bottom));pointer-events:none}
+#scr-ready .panel{pointer-events:auto;max-width:640px;width:100%}
+#scr-ready h3{font-family:var(--disp);font-weight:400;font-size:clamp(20px,4vmin,30px);margin:0 0 8px}
+#checks{display:flex;gap:10px;justify-content:center;margin:10px 0}
+.chk{flex:1;max-width:150px;border-radius:16px;padding:8px;border:2px solid var(--line);background:rgba(255,255,255,.05);transition:all .2s}
+.chk img{width:clamp(44px,9vmin,72px);display:block;margin:0 auto;filter:grayscale(.8) brightness(.7)}
+.chk span{font-size:14px}
+.chk kbd{display:block;font-family:var(--num);font-size:12px;color:var(--dim)}
+.chk.ok{border-color:var(--c);background:color-mix(in srgb,var(--c) 22%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--c) 55%,transparent);transform:scale(1.05)}
+.chk.ok img{filter:none}
+#ready-bar{height:8px;border-radius:9px;background:rgba(255,255,255,.12);overflow:hidden;margin:8px 0}
+#ready-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--paper),#fff)}
+</style>
+<section class="screen" id="scr-ready">
+  <div class="panel">
+    <h3 id="ready-title">동작 확인</h3>
+    <div class="tiny" id="ready-tip"></div>
+    <div id="checks">
+      <div class="chk" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt=""><span>바위</span><kbd>A · J</kbd></div>
+      <div class="chk" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt=""><span>가위</span><kbd>S · K</kbd></div>
+      <div class="chk" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt=""><span>보</span><kbd>D · L</kbd></div>
+    </div>
+    <div class="tiny" id="ready-status" style="color:#fff;min-height:1.5em"></div>
+    <div id="ready-bar"><i></i></div>
+    <div class="row">
+      <button class="btn ghost" id="btn-ready-back">← 곡 선택</button>
+      <button class="btn" id="btn-ready-go">바로 시작</button>
+    </div>
+  </div>
+</section>
+
+<!-- 플레이 중 조작부 -->
+<style>
+#hud{position:fixed;inset:0;display:none;pointer-events:none}
+#hud.on{display:block}
+#btn-pause{position:absolute;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);pointer-events:auto;width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,.45);box-shadow:inset 0 0 0 2px var(--line);font-size:18px}
+#pad{position:absolute;left:0;right:0;bottom:max(8px,env(safe-area-inset-bottom));display:none;justify-content:space-between;padding:0 8px;pointer-events:none}
+#pad.on{display:flex}
+#pad .side{display:flex;gap:clamp(4px,1.2vmin,10px);pointer-events:auto}
+.key{width:clamp(50px,14vw,96px);height:clamp(64px,17vw,104px);border-radius:18px;background:rgba(10,6,30,.72);box-shadow:inset 0 0 0 3px var(--c),0 0 14px color-mix(in srgb,var(--c) 50%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none;transition:transform .05s}
+.key img{width:62%;pointer-events:none}
+.key kbd{font-family:var(--num);font-size:12px;color:var(--c);pointer-events:none}
+.key.down{transform:scale(.9);background:color-mix(in srgb,var(--c) 55%,#0b0720)}
+@media (hover:none){.key kbd{display:none}}
+</style>
+<div id="hud">
+  <button id="btn-pause" aria-label="일시정지">❚❚</button>
+  <div id="pad">
+    <div class="side" data-lane="0">
+      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="바위"><kbd>A</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="가위"><kbd>S</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="보"><kbd>D</kbd></button>
+    </div>
+    <div class="side" data-lane="1">
+      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="바위"><kbd>J</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="가위"><kbd>K</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="보"><kbd>L</kbd></button>
+    </div>
+  </div>
+</div>
+
+<!-- 일시정지 -->
+<section class="screen" id="scr-pause" style="background:rgba(6,3,20,.72)">
+  <div class="panel" style="min-width:min(88vw,360px)">
+    <h3 style="font-family:var(--disp);font-weight:400;font-size:34px;margin:0 0 14px">일시정지</h3>
+    <div class="row" style="flex-direction:column">
+      <button class="btn" id="btn-resume">계속하기</button>
+      <button class="btn ghost" id="btn-retry">처음부터 다시</button>
+      <button class="btn ghost" id="btn-quit">곡 선택으로</button>
+    </div>
+  </div>
+</section>
+
+<!-- 결과 -->
+<style>
+#scr-result{background:rgba(6,3,20,.6)}
+#scr-result .panel{width:100%;max-width:640px;display:flex;flex-direction:column;gap:10px;align-items:center}
+#r-banner{font-family:var(--disp);font-size:clamp(22px,5vmin,38px);color:var(--scissors);text-shadow:0 0 18px rgba(255,210,63,.7)}
+#r-top{display:flex;align-items:center;gap:clamp(12px,4vmin,34px)}
+#r-rank{font-family:var(--num);font-size:clamp(84px,24vmin,170px);line-height:.9;background:linear-gradient(180deg,#fff,#ffd23f 55%,#ff7a3d);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 22px rgba(255,180,60,.8));animation:stamp .5s .9s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes stamp{from{transform:scale(3.2) rotate(-16deg);opacity:0}to{transform:none;opacity:1}}
+#r-masc{width:clamp(90px,22vmin,170px);animation:bob .6s ease-in-out infinite}
+#r-score{font-family:var(--num);font-size:clamp(34px,8vmin,60px)}
+#r-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}
+#r-grid div{border-radius:14px;padding:8px 4px;background:rgba(255,255,255,.07)}
+#r-grid b{display:block;font-family:var(--num);font-weight:400;font-size:clamp(20px,4.6vmin,30px)}
+#r-grid span{font-size:12px;color:var(--c)}
+</style>
+<section class="screen" id="scr-result">
+  <div class="panel">
+    <div id="r-banner"></div>
+    <div class="tiny" id="r-song"></div>
+    <div id="r-top"><div id="r-rank">A</div><img id="r-masc" src="assets/img/mascot_happy.png" alt=""></div>
+    <div id="r-score">0</div>
+    <div id="r-grid">
+      <div style="--c:#ffe27a"><b id="r-p">0</b><span>PERFECT</span></div>
+      <div style="--c:#7dffb0"><b id="r-g">0</b><span>GREAT</span></div>
+      <div style="--c:#7fd6ff"><b id="r-o">0</b><span>GOOD</span></div>
+      <div style="--c:#ff8fa3"><b id="r-m">0</b><span>MISS</span></div>
+    </div>
+    <div class="tiny" id="r-extra"></div>
+    <div class="row">
+      <button class="btn ghost" id="btn-apply-offset" hidden>판정 보정 적용</button>
+      <button class="btn ghost" id="btn-r-retry">다시 하기</button>
+      <button class="btn" id="btn-r-next">곡 선택</button>
+    </div>
+  </div>
+</section>
+
+<!-- 설정 -->
+<style>
+#scr-settings{background:rgba(6,3,20,.78)}
+#scr-settings .panel{width:100%;max-width:520px;text-align:left;max-height:92vh;overflow:auto}
+#scr-settings label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 4px;font-size:16px}
+#scr-settings output{font-family:var(--num);color:var(--scissors)}
+input[type=range]{width:100%;accent-color:var(--pink);height:28px}
+</style>
+<section class="screen" id="scr-settings">
+  <div class="panel">
+    <h3 style="font-family:var(--disp);font-weight:400;font-size:30px;margin:0 0 4px;text-align:center">설정</h3>
+    <label>카메라 판정 보정 <output id="o-offcam"></output></label>
+    <input type="range" id="s-offcam" min="-100" max="300" step="5">
+    <label>터치·키보드 판정 보정 <output id="o-offkey"></output></label>
+    <input type="range" id="s-offkey" min="-100" max="200" step="5">
+    <div class="tiny">판정이 계속 "느림"으로 나오면 값을 올리고, "빠름"이면 내리세요. 자동 보정은 메트로놈에 맞춰 12번 동작하면 값을 알아서 맞춥니다.</div>
+    <label>노트 속도 <output id="o-speed"></output></label>
+    <input type="range" id="s-speed" min="0.7" max="1.6" step="0.1">
+    <label>음악 음량 <output id="o-music"></output></label>
+    <input type="range" id="s-music" min="0" max="1" step="0.05">
+    <label>효과음 음량 <output id="o-sfx"></output></label>
+    <input type="range" id="s-sfx" min="0" max="1" step="0.05">
+    <label>카메라 영상 밝기 <output id="o-cam"></output></label>
+    <input type="range" id="s-cam" min="0" max="1" step="0.05">
+    <div class="tiny" id="set-msg" style="min-height:1.5em;color:var(--scissors)"></div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn ghost" id="btn-calib-cam">📷 카메라 자동 보정</button>
+      <button class="btn ghost" id="btn-calib-key">👆 터치 자동 보정</button>
+      <button class="btn" id="btn-set-close">닫기</button>
+    </div>
+  </div>
+</section>
+
+<style>
+#toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);padding:12px 20px;border-radius:16px;background:rgba(10,6,30,.92);border:1px solid var(--line);font-size:16px;display:none;max-width:88vw;z-index:9;text-align:center;line-height:1.5}
+#toast.on{display:block;animation:scr .25s}
+</style>
+<div id="toast" role="status"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

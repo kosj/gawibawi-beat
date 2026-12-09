@@ -1,0 +1,58 @@
+[
+ {
+  "id": "warmup",
+  "title": "가위바위 워밍업",
+  "artist": "Claude 자작곡 · 일렉트로 팝",
+  "file": "assets/music/warmup.mp3",
+  "jacket": "assets/img/jk_warmup.jpg",
+  "bpmHint": 100,
+  "exact": {
+   "bpm": 100,
+   "offset": 0.5
+  }
+ },
+ {
+  "id": "arcade1",
+  "title": "Arcade Groove Adventure I",
+  "artist": "VARCO Sound · 일렉트로 팝",
+  "file": "assets/music/arcade_groove_1.mp3",
+  "jacket": "assets/img/jk_arcade1.jpg",
+  "bpmHint": 100
+ },
+ {
+  "id": "arcade2",
+  "title": "Arcade Groove Adventure II",
+  "artist": "VARCO Sound · 일렉트로 팝",
+  "file": "assets/music/arcade_groove_2.mp3",
+  "jacket": "assets/img/jk_arcade2.jpg",
+  "bpmHint": 100
+ },
+ {
+  "id": "city1",
+  "title": "Neon City Groove I",
+  "artist": "VARCO Sound · 퓨처 펑크 하우스",
+  "file": "assets/music/neon_city_groove_1.mp3",
+  "jacket": "assets/img/jk_city1.jpg",
+  "bpmHint": 124
+ },
+ {
+  "id": "city2",
+  "title": "Neon City Groove II",
+  "artist": "VARCO Sound · 퓨처 펑크 하우스",
+  "file": "assets/music/neon_city_groove_2.mp3",
+  "jacket": "assets/img/jk_city2.jpg",
+  "bpmHint": 124
+ },
+ {
+  "id": "neon",
+  "title": "네온 스텝",
+  "artist": "Claude 자작곡 · 신스웨이브 하우스",
+  "file": "assets/music/neon.mp3",
+  "jacket": "assets/img/jk_neon.jpg",
+  "bpmHint": 126,
+  "exact": {
+   "bpm": 126,
+   "offset": 0.5
+  }
+ }
+]
