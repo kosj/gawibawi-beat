@@ -723,7 +723,7 @@ function enterReady() {
   $$('.chk kbd').forEach((e) => (e.style.display = cam ? 'none' : ''));
   $('#ready-bar').style.display = cam ? '' : 'none';
   $('#ready-status').style.display = cam ? '' : 'none';
-  $('#scr-ready').style.justifyContent = cam ? 'flex-end' : 'center';
+  $('#scr-ready').style.justifyContent = cam ? 'flex-end' : ''; // 터치 모드는 스타일시트 값(가운데, 넘치면 스크롤)
   $('#scr-ready').classList.toggle('cam', cam);
   show('ready');
 }

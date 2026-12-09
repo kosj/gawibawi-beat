@@ -39,7 +39,7 @@
 |---|---|---|
 | Embed in page / Click to launch in fullscreen | **Embed in page** | 페이지 안에서 바로 실행 |
 | Viewport dimensions | **960 × 600** | 화면 크기에 맞춰 배치가 바뀌는 게임이라 어떤 크기든 동작 |
-| Mobile friendly | **체크**, Orientation은 Default | 세로 폰(한 손 모드)과 가로 모두 지원 |
+| Mobile friendly | **체크**, Orientation은 **Default** | 세로 폰(한 손 모드)과 가로 모두 지원. **Landscape를 고르면 실행할 때 폰이 가로로 강제 전환됩니다.** 세로로 고정하려면 Portrait |
 | Automatically start on page load | **해제** | 소리는 사용자가 누른 뒤에만 나올 수 있음 |
 | Fullscreen button | **체크** | 게임 안에 전체 화면 버튼이 없음 |
 | Enable scrollbars | 해제 | |
