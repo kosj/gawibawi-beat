@@ -7,6 +7,7 @@ const MP = Object.assign({
   bundle: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`,
   wasm: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`,
   model: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+  testImage: 'assets/img/selftest_hands.jpg', // 자가진단용: 손이 분명히 찍힌 사진
 }, globalThis.RPB_MEDIAPIPE || {});
 
 // 카메라를 쓸 수 있는 환경인지 미리 확인한다(권한 창을 띄우기 전에 알 수 있는 것만).
@@ -108,9 +109,41 @@ export class HandTracker {
     this.framesSince = 0;  // 현재 처리 방식으로 처리한 프레임 수
     this._soloLane = 0;
     this._make = null;
+    this._cv = null;       // 인식에 넘길 프레임을 그려 두는 캔버스
+    this.selfTest = {};    // 자가진단 결과 { GPU: true|false, CPU: true|false }
+    this.gpuBroken = false;
   }
 
-  // onStage(단계): 'camera' → 'library' → 'model' → 'ready'. 실패하면 error.stage 에 멈춘 단계가 담긴다.
+  // 영상(또는 사진)을 2D 캔버스에 한 번 그려서 인식기에 넘긴다.
+  // 일부 기기는 카메라 영상을 인식기가 직접 읽으면 빈 화면이 되는데, 캔버스를 거치면 화면에 보이는 그대로 전달된다.
+  _source(el, w, h) {
+    if (!this._cv) { this._cv = document.createElement('canvas'); this._cx = this._cv.getContext('2d'); }
+    if (this._cv.width !== w || this._cv.height !== h) { this._cv.width = w; this._cv.height = h; }
+    const ew = el.videoWidth || el.naturalWidth || el.width, eh = el.videoHeight || el.naturalHeight || el.height;
+    if (ew === w && eh === h) this._cx.drawImage(el, 0, 0, w, h);
+    else { // 크기가 다르면(자가진단 사진) 비율을 지켜 가운데에 맞춘다
+      const sc = Math.min(w / ew, h / eh);
+      this._cx.fillStyle = '#888'; this._cx.fillRect(0, 0, w, h);
+      this._cx.drawImage(el, (w - ew * sc) / 2, (h - eh * sc) / 2, ew * sc, eh * sc);
+    }
+    return this._cv;
+  }
+
+  // 자가진단: 손이 찍힌 사진을 넣어 지금 처리 방식이 실제로 손을 찾아내는지 본다. true/false, 사진이 없으면 null
+  async _selfTest(img) {
+    if (!img) return null;
+    const w = this.video.videoWidth || 480, h = this.video.videoHeight || 640;
+    try {
+      for (let i = 0; i < 3; i++) {
+        const res = this.landmarker.detectForVideo(this._source(img, w, h), performance.now());
+        if (res && res.landmarks && res.landmarks.length) return true;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    } catch (e) { this.lastError = e.message || String(e); }
+    return false;
+  }
+
+  // onStage(단계): 'camera' → 'library' → 'model' → 'check' → 'ready'. 실패하면 error.stage 에 멈춘 단계가 담긴다.
   // opts.delegate: 'GPU'(기본) 또는 'CPU'. opts.numHands: 찾을 손 개수(1 또는 2)
   async init(onStage = () => {}, opts = {}) {
     if (opts.numHands) this.numHands = opts.numHands;
@@ -158,6 +191,22 @@ export class HandTracker {
       try { this.landmarker = await make(first); this.delegate = first; }
       catch (e) { if (first === 'CPU') throw e; this.landmarker = await make('CPU'); this.delegate = 'CPU'; }
     } catch (e) { throw fail('model', e); }
+    // 자가진단: 일부 폰은 GPU 방식이 오류 없이 켜지지만 손을 하나도 못 찾는다. 사진으로 확인해 안 되면 CPU 방식으로 바꾼다.
+    onStage('check');
+    try {
+      const img = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = MP.testImage; });
+      this.selfTest[this.delegate] = await this._selfTest(img);
+      if (this.delegate === 'GPU' && this.selfTest.GPU === false) {
+        const gpu = this.landmarker;
+        try {
+          this.landmarker = await make('CPU');
+          this.selfTest.CPU = await this._selfTest(img);
+          if (this.selfTest.CPU) { this.delegate = 'CPU'; this.gpuBroken = true; try { gpu.close(); } catch (e) {} }
+          else { try { this.landmarker.close(); } catch (e) {} this.landmarker = gpu; } // 둘 다 실패면 판단 불가 → GPU 유지
+        } catch (e) { this.landmarker = gpu; }
+      }
+    } catch (e) { this.lastError = e.message || String(e); }
+    this._lastT = 0; this.detections = 0; this.framesSince = 0;
     onStage('ready');
   }
 
@@ -210,7 +259,7 @@ export class HandTracker {
     const now = performance.now();
     if (now <= this._lastT) return;
     let res;
-    try { res = this.landmarker.detectForVideo(v, now); } catch (e) { this.lastError = e.message || String(e); return; }
+    try { res = this.landmarker.detectForVideo(this._source(v, v.videoWidth, v.videoHeight), now); } catch (e) { this.lastError = e.message || String(e); return; }
     this.frames++; this.framesSince++; this.lastFrameAt = now;
     const dt = now - this._lastT; this._lastT = now;
     if (dt < 1000) this.fps = this.fps ? this.fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;

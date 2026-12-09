@@ -18,7 +18,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', debug: false }, LS.get('rpb.settings', {}));
+const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', debug: false, gpuBroken: false }, LS.get('rpb.settings', {}));
 if (settings.cam === 0.55) settings.cam = 0.7; // 예전 기본값은 너무 어두웠다
 const best = LS.get('rpb.best', {});
 const Q = new URLSearchParams(location.search);
@@ -30,7 +30,7 @@ const S = { screen: 'title', mode: null, songs: [], songIdx: 0, diff: 'easy', pl
 function isOneHand() {
   if (settings.hands === 1) return true;
   if (settings.hands === 2) return false;
-  return S.mode === 'camera' && H > W && window.matchMedia('(pointer:coarse)').matches;
+  return S.mode === 'camera' && H > W * 1.15; // 세로 화면 = 손에 든 폰
 }
 window.__game = S;
 
@@ -208,13 +208,13 @@ const CAM_HELP = {
   model: '손 인식 모델을 내려받거나 시작하지 못했습니다(storage.googleapis.com). 인터넷 연결을 확인하고 다시 시도하세요.',
 };
 function camStep(stage, failed) {
-  const order = ['camera', 'library', 'model', 'ready'], k = order.indexOf(stage);
+  const order = ['camera', 'library', 'model', 'check', 'ready'], k = order.indexOf(stage);
   $$('#cam-steps li').forEach((li) => {
     const i = order.indexOf(li.dataset.st);
     li.className = i < k ? 'done' : i === k ? (failed ? 'fail' : 'doing') : '';
   });
   if (!failed) {
-    $('#cam-msg').innerHTML = stage === 'camera' ? '브라우저가 카메라 사용을 물으면 <b>허용</b>을 눌러 주세요.' : stage === 'ready' ? '준비 완료!' : '처음 한 번만 내려받습니다. 잠시만요…';
+    $('#cam-msg').innerHTML = stage === 'camera' ? '브라우저가 카메라 사용을 물으면 <b>허용</b>을 눌러 주세요.' : stage === 'ready' ? '준비 완료!' : stage === 'check' ? '이 기기에서 손 인식이 되는지 확인하는 중…' : '처음 한 번만 내려받습니다. 잠시만요…';
     $('#cam-raw').textContent = '';
     $('#cam-actions').hidden = true;
   }
@@ -227,7 +227,8 @@ async function initCamera() {
   show('camsetup'); camStep('camera');
   const t = new HandTracker(video);
   try {
-    await t.init((st) => camStep(st), { delegate: settings.delegate === 'CPU' ? 'CPU' : 'GPU', numHands: isOneHand() ? 1 : 2 });
+    await t.init((st) => camStep(st), { delegate: settings.delegate === 'CPU' || settings.gpuBroken ? 'CPU' : 'GPU', numHands: isOneHand() ? 1 : 2 });
+    if (t.gpuBroken && !settings.gpuBroken) { settings.gpuBroken = true; LS.set('rpb.settings', settings); } // 다음부터는 바로 CPU 방식
   } catch (e) {
     t.destroy();
     camStep(e.stage || 'camera', true);
@@ -278,7 +279,7 @@ function updateChip(dt) {
   el.dataset.state = stalled ? 'bad' : n && !clipped ? 'ok' : 'warn';
   let txt = stalled ? '● 카메라 영상이 멈췄어요' + (tracker.lastError ? ' (' + tracker.lastError.slice(0, 40) + ')' : '')
     : `● 카메라 켜짐 · ${Math.round(tracker.fps)}fps · ` + (clipped ? '손이 잘려요, 조금 멀리' : n ? `손 ${n}개 인식 중` : '손이 안 보여요');
-  if (settings.debug) txt += ` · ${tracker.delegate} · 지연 ${Math.round(tracker.latency)}ms · ${video.videoWidth}×${video.videoHeight} · 검출 ${tracker.detections}/${tracker.framesSince}`;
+  if (settings.debug) txt += ` · ${tracker.delegate} · 지연 ${Math.round(tracker.latency)}ms · ${video.videoWidth}×${video.videoHeight} · 검출 ${tracker.detections}/${tracker.framesSince} · 진단 ${['GPU', 'CPU'].filter((k) => k in tracker.selfTest).map((k) => k + (tracker.selfTest[k] ? '✓' : tracker.selfTest[k] === false ? '✗' : '?')).join(' ') || '-'}`;
   el.textContent = txt;
   if (S.screen === 'ready') {
     const nm = (g) => (g ? GESTURES[g].name : '–');
@@ -609,20 +610,23 @@ function enterReady() {
   show('ready');
 }
 $$('.chk').forEach((el) => el.addEventListener('pointerdown', () => { if (S.mode !== 'camera') { audio.ensure(); markCheck(el.dataset.g); } }));
+// 카메라는 도는데 손이 한 번도 안 잡히면(자가진단으로도 판단이 안 된 기기): 처리 방식을 CPU로 바꿔 본다.
+// 준비 화면과 플레이 중에만 본다(곡 고르는 동안은 손을 안 보여 주는 게 정상이므로).
+function watchDetection(dt) {
+  if (S.mode !== 'camera' || !tracker || (S.screen !== 'ready' && S.screen !== 'play')) return;
+  if (tracker.detections > 0 || tracker.framesSince < 20) { S.noHandT = Math.min(S.noHandT, 0); return; }
+  S.noHandT += dt;
+  if (S.noHandT > 6 && tracker.delegate === 'GPU' && tracker.selfTest.GPU !== true && !S.triedCpu) {
+    S.triedCpu = true; S.noHandT = 0;
+    toast('손이 잡히지 않아 호환 방식으로 바꿔 봅니다…', 0);
+    tracker.switchDelegate('CPU').then((okSw) => toast(okSw ? '호환 방식으로 바꿨습니다. 손 전체를 화면에 보여 주세요.' : '호환 방식 전환에 실패했습니다.', 3500));
+  } else if (S.noHandT > 12 && S.screen === 'ready') {
+    S.noHandT = -30;
+    toast('손이 계속 안 잡혀요. 밝은 곳에서, 손바닥을 카메라 쪽으로, 손 전체가 화면에 들어오게 해 보세요.', 6000);
+  }
+}
 function updateReady(dt) {
   if (S.mode !== 'camera' || !tracker) return;
-  // 카메라는 도는데 손이 한 번도 안 잡히면: 일부 기기는 GPU 방식에서 인식이 안 되므로 호환(CPU) 방식으로 바꿔 본다
-  if (tracker.detections === 0 && tracker.framesSince > 20) {
-    S.noHandT += dt;
-    if (S.noHandT > 6 && tracker.delegate === 'GPU' && !S.triedCpu) {
-      S.triedCpu = true; S.noHandT = 0;
-      toast('손이 잡히지 않아 호환 방식으로 바꿔 봅니다…', 0);
-      tracker.switchDelegate('CPU').then((okSw) => toast(okSw ? '호환 방식으로 바꿨습니다. 손 전체를 화면에 보여 주세요.' : '호환 방식 전환에 실패했습니다.', 3500));
-    } else if (S.noHandT > 12) {
-      S.noHandT = -30;
-      toast('손이 계속 안 잡혀요. 밝은 곳에서, 손바닥을 카메라 쪽으로, 손 전체가 화면에 들어오게 해 보세요.', 6000);
-    }
-  } else S.noHandT = 0;
   const palm = input.stable[0] === 'P' || input.stable[1] === 'P';
   S.readyHold = palm ? S.readyHold + dt : Math.max(0, S.readyHold - dt * 2);
   $('#ready-bar i').style.width = Math.min(100, S.readyHold * 100) + '%';
@@ -642,7 +646,7 @@ function openSettings() {
   bind('sfx', 'sfx', (v) => Math.round(v * 100) + '%'); bind('cam', 'cam', (v) => Math.round(v * 100) + '%');
   const dl = $('#s-delegate'); dl.value = settings.delegate;
   dl.onchange = () => {
-    settings.delegate = dl.value; LS.set('rpb.settings', settings);
+    settings.delegate = dl.value; settings.gpuBroken = false; LS.set('rpb.settings', settings);
     if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? `손 인식 처리 방식: ${tracker.delegate}` : ''; });
   };
   const dbg = $('#s-debug'); dbg.checked = !!settings.debug;
@@ -980,6 +984,7 @@ function frame(ts) {
   const time = ts / 1000;
   if (S.play && !S.paused) updatePlay(dt);
   if (S.screen === 'ready') updateReady(dt);
+  watchDetection(dt);
   updateChip(dt);
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
