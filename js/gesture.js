@@ -103,10 +103,17 @@ export class HandTracker {
     this.lastFrameAt = 0;  // 마지막으로 프레임을 처리한 시각(performance.now)
     this.lastError = '';
     this.delegate = '';
+    this.numHands = 2;
+    this.detections = 0;   // 현재 처리 방식에서 손이 잡힌 프레임 수
+    this.framesSince = 0;  // 현재 처리 방식으로 처리한 프레임 수
+    this._soloLane = 0;
+    this._make = null;
   }
 
   // onStage(단계): 'camera' → 'library' → 'model' → 'ready'. 실패하면 error.stage 에 멈춘 단계가 담긴다.
-  async init(onStage = () => {}) {
+  // opts.delegate: 'GPU'(기본) 또는 'CPU'. opts.numHands: 찾을 손 개수(1 또는 2)
+  async init(onStage = () => {}, opts = {}) {
+    if (opts.numHands) this.numHands = opts.numHands;
     const fail = (stage, e) => { const err = new Error((e && e.message) || String(e)); err.stage = stage; err.name = (e && e.name) || 'Error'; return err; };
     onStage('camera');
     if (MP.videoUrl) {
@@ -136,17 +143,20 @@ export class HandTracker {
       fileset = await mp.FilesetResolver.forVisionTasks(MP.wasm);
     } catch (e) { throw fail('library', e); }
     onStage('model');
+    // 검출 기준을 기본값(0.5)보다 낮춰, 가까이 있거나 어두운 곳의 손도 놓치지 않게 한다
     const make = (delegate) => mp.HandLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: MP.model, delegate },
       runningMode: 'VIDEO',
-      numHands: 2,
-      minHandDetectionConfidence: 0.5,
-      minHandPresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5,
+      numHands: this.numHands,
+      minHandDetectionConfidence: 0.4,
+      minHandPresenceConfidence: 0.4,
+      minTrackingConfidence: 0.4,
     });
+    this._make = make;
+    const first = opts.delegate === 'CPU' ? 'CPU' : 'GPU';
     try {
-      try { this.landmarker = await make('GPU'); this.delegate = 'GPU'; }
-      catch (e) { this.landmarker = await make('CPU'); this.delegate = 'CPU'; }
+      try { this.landmarker = await make(first); this.delegate = first; }
+      catch (e) { if (first === 'CPU') throw e; this.landmarker = await make('CPU'); this.delegate = 'CPU'; }
     } catch (e) { throw fail('model', e); }
     onStage('ready');
   }
@@ -172,6 +182,25 @@ export class HandTracker {
     }
   }
 
+  // 처리 방식을 바꾼다(일부 기기는 GPU 방식에서 손이 전혀 안 잡힌다). 성공하면 true
+  async switchDelegate(delegate) {
+    if (!this._make || delegate === this.delegate) return false;
+    const old = this.landmarker;
+    this.landmarker = null; // 바꾸는 동안 처리 중단
+    try {
+      const lm = await this._make(delegate);
+      this.landmarker = lm; this.delegate = delegate;
+      this.detections = 0; this.framesSince = 0; this._lastT = 0;
+      try { old && old.close && old.close(); } catch (e) {}
+      return true;
+    } catch (e) { this.landmarker = old; this.lastError = e.message || String(e); return false; }
+  }
+  async setNumHands(n) {
+    if (n === this.numHands) return;
+    this.numHands = n;
+    try { if (this.landmarker && this.landmarker.setOptions) await this.landmarker.setOptions({ numHands: n }); } catch (e) { this.lastError = e.message || String(e); }
+  }
+
   stop() { this.running = false; }
   destroy() { this.stop(); this.stream?.getTracks().forEach((t) => t.stop()); this.landmarker?.close?.(); }
 
@@ -182,7 +211,7 @@ export class HandTracker {
     if (now <= this._lastT) return;
     let res;
     try { res = this.landmarker.detectForVideo(v, now); } catch (e) { this.lastError = e.message || String(e); return; }
-    this.frames++; this.lastFrameAt = now;
+    this.frames++; this.framesSince++; this.lastFrameAt = now;
     const dt = now - this._lastT; this._lastT = now;
     if (dt < 1000) this.fps = this.fps ? this.fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
     // 촬영 시각을 알 수 있으면(Chrome) 그것을 쓰고, 아니면 평균적인 카메라 지연 70ms를 가정한다
@@ -199,16 +228,25 @@ export class HandTracker {
       const src = world || lm.map((p) => ({ x: p.x * aspect, y: p.y, z: p.z * aspect }));
       const pts = lm.map((p) => ({ x: 1 - p.x, y: p.y })); // 거울처럼 좌우 반전
       const cx = (pts[0].x + pts[5].x + pts[17].x) / 3, cy = (pts[0].y + pts[5].y + pts[17].y) / 3;
-      found.push({ src, pts, cx, cy });
+      // 화면 밖으로 나간 관절이 많으면 손이 잘린 것(너무 가깝거나 가장자리)
+      const out = lm.reduce((c, p) => c + (p.x < 0.01 || p.x > 0.99 || p.y < 0.01 || p.y > 0.99 ? 1 : 0), 0);
+      found.push({ src, pts, cx, cy, clipped: out >= 4 });
     }
+    if (n) this.detections++;
     // 화면 왼쪽 손 = 왼손 레인(0), 오른쪽 손 = 오른손 레인(1)
     found.sort((a, b) => a.cx - b.cx);
     if (found.length === 2) { found[0].lane = 0; found[1].lane = 1; }
-    else if (found.length === 1) found[0].lane = found[0].cx < 0.5 ? 0 : 1;
+    else if (found.length === 1) {
+      // 한 손만 보일 때는 가운데 근처에서 레인이 오락가락하지 않게 여유를 둔다
+      const c = found[0].cx;
+      this._soloLane = c < 0.42 ? 0 : c > 0.58 ? 1 : this._soloLane;
+      found[0].lane = this._soloLane;
+    }
     const ext = [null, null];
     for (const f of found.slice(0, 2)) {
       const e = fingerStates(f.src, this._prevExt[f.lane]);
       ext[f.lane] = e;
+      f.ext = e;
       f.g = classify(e);
       delete f.src;
     }

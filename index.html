@@ -93,6 +93,7 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 #cam-msg b{color:var(--scissors);font-weight:400}
 #cam-raw{font-size:11px;color:var(--dim);word-break:break-all}
 #camchip{position:fixed;left:10px;bottom:max(10px,env(safe-area-inset-bottom));padding:6px 12px;border-radius:999px;font-size:13px;background:rgba(6,3,20,.78);border:1px solid var(--line);z-index:5;pointer-events:none}
+body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;top:max(8px,env(safe-area-inset-top))}
 #camchip[data-state=ok]{color:#5dffa9;border-color:#5dffa9}
 #camchip[data-state=warn]{color:var(--scissors);border-color:var(--scissors)}
 #camchip[data-state=bad]{color:var(--rock);border-color:var(--rock)}
@@ -135,6 +136,10 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 .diff .lv{font-family:var(--num);font-size:clamp(20px,4vmin,30px)}
 .diff.sel{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent);box-shadow:0 0 20px color-mix(in srgb,var(--c) 45%,transparent)}
 #best{font-size:14px;color:var(--dim);min-height:1.4em}
+#hands{display:flex;gap:8px;justify-content:center}
+#hands button{padding:8px 16px;border-radius:999px;background:rgba(255,255,255,.06);border:2px solid var(--line);font-size:15px;line-height:1.2}
+#hands button i{display:block;font-style:normal;font-size:11px;color:var(--dim)}
+#hands button.sel{border-color:var(--paper);background:rgba(53,224,255,.18);box-shadow:0 0 16px rgba(53,224,255,.4)}
 </style>
 <section class="screen" id="scr-select">
   <h2>곡 선택</h2>
@@ -142,6 +147,10 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
   <div class="panel" id="detail">
     <div><div class="name" id="d-name"></div><div class="tiny" id="d-meta"></div></div>
     <div id="diffs"></div>
+    <div id="hands" role="group" aria-label="연주 방식">
+      <button data-h="1">🖐 한 손<i>폰을 들고</i></button>
+      <button data-h="2">🙌 양손<i>세워 두고</i></button>
+    </div>
     <div id="best"></div>
     <div class="row">
       <button class="btn ghost" id="btn-back-title">← 처음으로</button>
@@ -163,6 +172,10 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 .chk kbd{display:block;font-family:var(--num);font-size:12px;color:var(--dim)}
 .chk.ok{border-color:var(--c);background:color-mix(in srgb,var(--c) 22%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--c) 55%,transparent);transform:scale(1.05)}
 .chk.ok img{filter:none}
+#scr-ready.cam .panel{padding:12px 14px;background:rgba(22,12,52,.72)}
+#scr-ready.cam .chk{padding:5px}
+#scr-ready.cam .chk img{width:clamp(34px,7vmin,56px)}
+#scr-ready.cam #checks{margin:6px 0}
 #ready-bar{height:8px;border-radius:9px;background:rgba(255,255,255,.12);overflow:hidden;margin:8px 0}
 #ready-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--paper),#fff)}
 </style>
@@ -286,6 +299,13 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
     <input type="range" id="s-sfx" min="0" max="1" step="0.05">
     <label>카메라 영상 밝기 <output id="o-cam"></output></label>
     <input type="range" id="s-cam" min="0" max="1" step="0.05">
+    <label>손 인식 처리 방식
+      <select id="s-delegate" style="font:inherit;padding:6px 10px;border-radius:10px;background:#1d1244;color:#fff;border:1px solid var(--line)">
+        <option value="auto">자동 (빠름)</option><option value="CPU">호환 (느리지만 안정적)</option>
+      </select>
+    </label>
+    <label>인식 정보 표시 <input type="checkbox" id="s-debug" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <div class="tiny">손이 전혀 안 잡히면 처리 방식을 "호환"으로 바꿔 보세요. 인식 정보를 켜면 손가락별 인식 상태와 처리 속도가 화면에 표시됩니다.</div>
     <div class="tiny" id="set-msg" style="min-height:1.5em;color:var(--scissors)"></div>
     <div class="row" style="margin-top:8px">
       <button class="btn ghost" id="btn-calib-cam">📷 카메라 자동 보정</button>

@@ -18,13 +18,20 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.55 }, LS.get('rpb.settings', {}));
+const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', debug: false }, LS.get('rpb.settings', {}));
+if (settings.cam === 0.55) settings.cam = 0.7; // 예전 기본값은 너무 어두웠다
 const best = LS.get('rpb.best', {});
 const Q = new URLSearchParams(location.search);
 const AUTO = Q.get('auto'); // 테스트·데모용 자동 연주: 1=정확, 2=사람처럼 흔들림
 
 const PREROLL = 2.6;
-const S = { screen: 'title', mode: null, songs: [], songIdx: 0, diff: 'easy', play: null, paused: false, readyHold: 0 };
+const S = { screen: 'title', mode: null, songs: [], songIdx: 0, diff: 'easy', play: null, paused: false, readyHold: 0, one: false, noHandT: 0, triedCpu: false };
+// 한 손 모드인가: 직접 고른 값이 우선, '자동'이면 폰을 세로로 들고 카메라로 할 때만 한 손
+function isOneHand() {
+  if (settings.hands === 1) return true;
+  if (settings.hands === 2) return false;
+  return S.mode === 'camera' && H > W && window.matchMedia('(pointer:coarse)').matches;
+}
 window.__game = S;
 
 // ───────────────────────── 이미지
@@ -48,9 +55,10 @@ function layout() {
   const R = Math.max(24, Math.min(58, Math.min(W, H) * 0.075));
   const touch = S.mode !== 'camera';
   const padH = Math.min(104, Math.max(64, W * 0.17)) + 22;
-  const off = touch ? Math.min(W * 0.26, 340) : W * 0.26;
+  const one = S.play ? S.play.one : false;
+  const off = one ? 0 : touch ? Math.min(W * 0.26, 340) : W * 0.26;
   L = {
-    R, laneX: [W / 2 - off, W / 2 + off], laneW: R * 2.7,
+    R, n: one ? 1 : 2, laneX: [W / 2 - off, W / 2 + off], laneW: R * 2.7,
     judgeY: touch ? H - padH - R * 1.7 : H * 0.74,
     spawnY: -R * 1.5,
   };
@@ -80,6 +88,7 @@ Object.values(IMG).forEach((im) => im.addEventListener('load', () => L && buildN
 
 function show(name) {
   S.screen = name;
+  document.body.dataset.screen = name;
   $$('.screen').forEach((e) => e.classList.toggle('on', e.id === 'scr-' + name));
   $('#hud').classList.toggle('on', name === 'play' || name === 'pause');
   $('#pad').classList.toggle('on', S.mode !== 'camera' && (name === 'play' || name === 'pause'));
@@ -97,7 +106,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 async function initSongs() {
   S.songs = [];
   for (const s of SONGS) {
-    if (s.analysis) { S.songs.push({ ...s, charts: {} }); continue; }
+    if (s.analysis) { const song = { ...s, charts: {} }; buildCharts(song); S.songs.push(song); continue; }
     if (!s.optional) continue;
     // 선택 곡(VARCO 음원 등)은 파일이 실제로 있을 때만 목록에 올린다
     const there = await fetch(s.file, { method: 'HEAD' })
@@ -130,19 +139,21 @@ async function selectSong(i) {
 }
 function renderDetail() {
   const s = S.songs[S.songIdx]; if (!s) return;
+  S.one = isOneHand();
   $('#d-name').textContent = s.title;
   const an = s.analysis;
   $('#d-meta').textContent = an ? `${s.artist} · ${Math.round(an.bpm)} BPM · ${fmtTime(an.duration)}` : s.artist;
   const box = $('#diffs'); box.innerHTML = '';
   for (const k of ['easy', 'normal', 'hard']) {
-    const D = DIFFS[k], st = s.stats && s.stats[k];
+    const D = DIFFS[k], st = (S.one ? s.stats1 : s.stats) && (S.one ? s.stats1 : s.stats)[k];
     const b = document.createElement('button');
     b.className = 'diff' + (k === S.diff ? ' sel' : ''); b.style.setProperty('--c', D.color);
     b.innerHTML = `<b>${D.label}</b><span class="lv">Lv.${st ? st.level : '?'}</span><i>${D.ko}${st ? ` · 노트 ${st.notes}` : ''}</i>`;
     b.onclick = () => { S.diff = k; audio.ensure(); audio.ui(); renderDetail(); };
     box.appendChild(b);
   }
-  const rec = best[s.id + ':' + S.diff];
+  $$('#hands button').forEach((b) => b.classList.toggle('sel', (b.dataset.h === '1') === S.one));
+  const rec = best[s.id + ':' + S.diff + (S.one ? ':1' : '')];
   $('#best').textContent = rec ? `최고 기록  ${rec.score.toLocaleString()}점 · ${rec.rank} · 최대 ${rec.combo}콤보` : (s.custom && !s.fileData ? '카드를 눌러 음악 파일을 고르세요' : '아직 기록이 없습니다');
   $('#btn-go').disabled = !!(s.custom && !s.fileData);
 }
@@ -158,21 +169,24 @@ async function ensureSong(s) {
     toast('박자를 분석하는 중…', 0); await nextFrame();
     s.analysis = analyze(toMono(s.buffer), s.buffer.sampleRate, { bpmHint: s.bpmHint });
   }
-  if (!s.charts.easy) {
-    s.stats = {};
-    for (const k of ['easy', 'normal', 'hard']) {
-      const c = buildChart(s.analysis, k, s.id);
-      s.charts[k] = c; s.stats[k] = { level: c.level, notes: c.notes.length, nps: c.nps, peak: c.peak };
-    }
-  }
+  if (!s.charts.easy) buildCharts(s);
   hideToast();
+}
+// 양손용(charts)과 한 손용(charts1) 채보를 모두 만든다
+function buildCharts(s) {
+  s.charts = {}; s.charts1 = {}; s.stats = {}; s.stats1 = {};
+  for (const k of ['easy', 'normal', 'hard']) {
+    const c = buildChart(s.analysis, k, s.id), c1 = buildChart(s.analysis, k, s.id, { oneHand: true });
+    s.charts[k] = c; s.stats[k] = { level: c.level, notes: c.notes.length };
+    s.charts1[k] = c1; s.stats1[k] = { level: c1.level, notes: c1.notes.length };
+  }
 }
 $('#file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   const s = S.songs.find((x) => x.custom);
   s.fileData = await f.arrayBuffer();
   s.title = f.name.replace(/\.[^.]+$/, ''); s.artist = '내 음악 · 자동 생성 채보';
-  s.id = 'custom:' + f.name; s.buffer = null; s.analysis = null; s.charts = {}; s.stats = null;
+  s.id = 'custom:' + f.name; s.buffer = null; s.analysis = null; s.charts = {}; s.charts1 = {}; s.stats = null; s.stats1 = null;
   renderSongs();
   try {
     await ensureSong(s);
@@ -213,7 +227,7 @@ async function initCamera() {
   show('camsetup'); camStep('camera');
   const t = new HandTracker(video);
   try {
-    await t.init((st) => camStep(st));
+    await t.init((st) => camStep(st), { delegate: settings.delegate === 'CPU' ? 'CPU' : 'GPU', numHands: isOneHand() ? 1 : 2 });
   } catch (e) {
     t.destroy();
     camStep(e.stage || 'camera', true);
@@ -227,14 +241,29 @@ async function initCamera() {
   tracker.onFrame = (hands, capT) => {
     const P = S.play;
     const t2 = P && !S.paused ? audio.songTimeAt(capT) - settings.offCam / 1000 : capT / 1000;
-    for (let lane = 0; lane < 2; lane++) {
-      const h = hands.find((x) => x.lane === lane);
-      input.feed(lane, h ? h.g : null, t2, 2);
+    const now = capT / 1000;
+    // 처리 속도가 느린 기기는 1프레임만 보여도 확정한다(2프레임을 기다리면 반응이 너무 늦다)
+    const confirm = tracker.fps && tracker.fps < 18 ? 1 : 2;
+    const one = P ? P.one : S.one;
+    if (one) {
+      // 한 손 모드: 보이는 손 하나만 쓴다(동작이 잡힌 손 우선). 손이 어느 쪽에 있든 상관없다
+      feedLane(0, hands.find((x) => x.g) || hands[0], t2, now, confirm);
+      input.feed(1, null, t2, 1);
+    } else {
+      for (let lane = 0; lane < 2; lane++) feedLane(lane, hands.find((x) => x.lane === lane), t2, now, confirm);
     }
   };
   tracker.start();
   camBusy = false;
   return true;
+}
+// 손을 잠깐(0.25초 이내) 놓쳐도 직전 동작을 유지한다 — 빠르게 움직일 때 추적이 끊겨도 판정이 이어지게
+const camLast = [{ g: null, at: -9 }, { g: null, at: -9 }];
+function feedLane(lane, h, t2, now, confirm) {
+  let g = h ? h.g : null;
+  if (h) { camLast[lane].g = h.g; camLast[lane].at = now; }
+  else if (now - camLast[lane].at < 0.25) g = camLast[lane].g;
+  input.feed(lane, g, t2, confirm);
 }
 // 카메라 상태 칩: 켜졌는지, 초당 몇 장 처리하는지, 손이 몇 개 보이는지 항상 보여 준다
 let chipT = 0;
@@ -245,19 +274,30 @@ function updateChip(dt) {
   el.hidden = !on; if (!on) return;
   const stalled = performance.now() - tracker.lastFrameAt > 1500;
   const n = tracker.hands.length;
-  el.dataset.state = stalled ? 'bad' : n ? 'ok' : 'warn';
-  el.textContent = stalled ? '● 카메라 영상이 멈췄어요' + (tracker.lastError ? ' (' + tracker.lastError.slice(0, 40) + ')' : '')
-    : `● 카메라 켜짐 · ${Math.round(tracker.fps)}fps · ` + (n ? `손 ${n}개 인식 중` : '손이 안 보여요');
+  const clipped = tracker.hands.some((h) => h.clipped);
+  el.dataset.state = stalled ? 'bad' : n && !clipped ? 'ok' : 'warn';
+  let txt = stalled ? '● 카메라 영상이 멈췄어요' + (tracker.lastError ? ' (' + tracker.lastError.slice(0, 40) + ')' : '')
+    : `● 카메라 켜짐 · ${Math.round(tracker.fps)}fps · ` + (clipped ? '손이 잘려요, 조금 멀리' : n ? `손 ${n}개 인식 중` : '손이 안 보여요');
+  if (settings.debug) txt += ` · ${tracker.delegate} · 지연 ${Math.round(tracker.latency)}ms · ${video.videoWidth}×${video.videoHeight} · 검출 ${tracker.detections}/${tracker.framesSince}`;
+  el.textContent = txt;
   if (S.screen === 'ready') {
     const nm = (g) => (g ? GESTURES[g].name : '–');
-    $('#ready-status').textContent = stalled ? '카메라 영상이 들어오지 않습니다.' : n ? `왼손: ${nm(input.stable[0])} · 오른손: ${nm(input.stable[1])}` : '손을 화면 안에 보여 주세요';
+    $('#ready-status').textContent = stalled ? '카메라 영상이 들어오지 않습니다.'
+      : !n ? '손 전체가 화면에 보이게 해 주세요'
+      : clipped ? '손이 화면 밖으로 잘렸어요. 카메라에서 조금 더 멀리 해 주세요'
+      : S.one ? `인식된 동작: ${nm(input.stable[0])}` : `왼손: ${nm(input.stable[0])} · 오른손: ${nm(input.stable[1])}`;
   }
 }
-// 영상 정규좌표(거울 반전됨) → 캔버스 좌표. 영상은 화면을 꽉 채우도록(cover) 그린다.
+// 영상 정규좌표(거울 반전됨) → 캔버스 좌표.
+// 보통은 화면을 꽉 채우지만(cover), 그러면 영상이 많이 잘리는 화면(세로로 든 폰 등)에서는
+// 카메라에 찍히는 전체가 보이도록(contain) 맞춘다 — 손이 실제로 화면 안에 있는지 눈으로 확인할 수 있어야 한다.
 function camRect() {
   const vw = video.videoWidth || 4, vh = video.videoHeight || 3;
-  const sc = Math.max(W / vw, H / vh);
-  return { x: (W - vw * sc) / 2, y: (H - vh * sc) / 2, w: vw * sc, h: vh * sc };
+  const cover = Math.max(W / vw, H / vh), contain = Math.min(W / vw, H / vh);
+  const cropX = 1 - W / (vw * cover), cropY = 1 - H / (vh * cover);
+  const fit = cropX > 0.12 || cropY > 0.3;
+  const sc = fit ? contain : cover, w = vw * sc, h = vh * sc;
+  return { x: (W - w) / 2, y: fit ? Math.max(0, (H - h) * 0.28) : (H - h) / 2, w, h, fit };
 }
 
 // ───────────────────────── 입력(키보드·터치)
@@ -312,14 +352,18 @@ const MILESTONES = [10, 25, 50, 100, 150, 200, 300];
 
 function startPlay(song, diffKey, opts = {}) {
   const D = DIFFS[diffKey];
-  const chart = opts.chart || song.charts[diffKey];
+  const one = !opts.calib && S.one;
+  const chart = opts.chart || (one ? song.charts1 : song.charts)[diffKey];
   const precise = S.mode !== 'camera';
+  if (tracker) tracker.setNumHands(one ? 1 : 2);
   const scale = precise ? PRECISE_INPUT_SCALE : 1;
   const notes = chart.notes.map((n) => ({ ...n, state: 0, heldAcc: 0, heldLane: n.lane }));
   const last = notes.length ? notes[notes.length - 1] : { t: 0, dur: 0 };
   const dur = song.analysis.duration;
   S.play = {
-    song, D, chart, notes, head: 0, calib: !!opts.calib,
+    song, D, chart, notes, head: 0, calib: !!opts.calib, one,
+    free: !!(D.laneFree || one || opts.calib),  // 어느 손(레인)으로 해도 인정
+    catchJudge: precise ? 'good' : 'great',     // 미리 동작을 만들어 들고 있었을 때의 판정(카메라는 후하게)
     win: opts.calib ? [0.06, 0.14, 0.45] : D.win.map((w) => (w / 1000) * scale),
     approach: D.approach / settings.speed,
     slack: precise ? 0.03 : 0.2,              // 카메라 입력은 늦게 도착하므로 미스 확정을 조금 기다린다
@@ -368,7 +412,7 @@ function applyJudge(n, judge, err, lane) {
   FX.flash[n.lane] = 1;
   // 카메라 모드: 실제 손 위치에서도 터뜨린다
   if (tracker && S.mode === 'camera') {
-    const h = tracker.hands.find((v) => v.lane === lane);
+    const h = P.one ? tracker.hands[0] : tracker.hands.find((v) => v.lane === lane);
     if (h) { const r = camRect(); ring(r.x + h.cx * r.w, r.y + h.cy * r.h, col, 1.2); }
   }
   audio.hit(n.g, judge);
@@ -389,7 +433,7 @@ function onOnset(lane, g, t) {
     const n = P.notes[i];
     if (n.t - t > w) break;
     if (n.state !== 0 || n.g !== g) continue;
-    if (!P.D.laneFree && !P.calib && n.lane !== lane) continue;
+    if (!P.free && n.lane !== lane) continue;
     const err = t - n.t, a = Math.abs(err);
     if (a > w) continue;
     const judge = a <= P.win[0] ? 'perfect' : a <= P.win[1] ? 'great' : 'good';
@@ -442,13 +486,13 @@ function updatePlay(dt) {
     const n = P.notes[i];
     if (n.t - t > 0.05) break;
     if (n.state === 0) {
-      // 유지 판정: 노트가 오기 전부터 같은 동작을 들고 있었으면 GOOD
+      // 유지 판정: 노트가 오기 전부터 같은 동작을 들고 있었으면 인정(카메라 GREAT, 터치 GOOD)
       if (t >= n.t) {
-        const lanes = P.D.laneFree || P.calib ? [0, 1] : [n.lane];
+        const lanes = P.free ? [0, 1] : [n.lane];
         for (const l of lanes) {
           if (input.stable[l] === n.g && input.since[l] <= n.t - P.win[2]) {
             n.heldLane = l; n.state = n.dur > 0 ? 3 : 4;
-            applyJudge(n, 'good', null, l);
+            applyJudge(n, P.catchJudge, null, l);
             break;
           }
         }
@@ -458,7 +502,8 @@ function updatePlay(dt) {
         if (n.dur > 0) { P.counts.miss++; } // 홀드는 머리+꼬리 두 번의 판정
       }
     } else if (n.state === 3) {
-      if (t <= n.t + n.dur && input.holding(n.heldLane, n.g, t, P.grace)) {
+      const held = P.free ? input.holding(0, n.g, t, P.grace) || input.holding(1, n.g, t, P.grace) : input.holding(n.heldLane, n.g, t, P.grace);
+      if (t <= n.t + n.dur && held) {
         n.heldAcc += dt;
         if (Math.random() < 0.5) burst(L.laneX[n.lane] + (Math.random() - 0.5) * L.R, L.judgeY, GESTURES[n.g].color, 1, 0.5);
       }
@@ -503,11 +548,11 @@ function showResult() {
     return;
   }
   const sc = score(P), rank = rankOf(sc);
-  const key = P.song.id + ':' + P.D.key;
+  const key = P.song.id + ':' + P.D.key + (P.one ? ':1' : '');
   if (!AUTO && (!best[key] || best[key].score < sc)) { best[key] = { score: sc, rank, combo: P.maxCombo }; LS.set('rpb.best', best); }
   const clear = P.gauge >= SCORE.gauge.clear, fc = P.counts.miss === 0;
   $('#r-banner').textContent = fc ? 'FULL COMBO!!' : clear ? 'STAGE CLEAR' : 'STAGE FAILED';
-  $('#r-song').textContent = `${P.song.title} · ${P.D.label} Lv.${P.chart.level}`;
+  $('#r-song').textContent = `${P.song.title} · ${P.D.label} Lv.${P.chart.level}${P.one ? ' · 한 손' : ''}`;
   $('#r-rank').textContent = rank;
   $('#r-masc').src = `assets/img/mascot_${clear ? 'happy' : 'sad'}.png`;
   $('#r-p').textContent = P.counts.perfect; $('#r-g').textContent = P.counts.great; $('#r-o').textContent = P.counts.good; $('#r-m').textContent = P.counts.miss;
@@ -544,21 +589,40 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && S.s
 function markCheck(g) { const el = $(`.chk[data-g="${g}"]`); if (el) { el.classList.add('ok'); audio.hit(g, 'great'); } }
 function enterReady() {
   $$('.chk').forEach((e) => e.classList.remove('ok'));
-  S.readyHold = 0; input.reset();
+  S.readyHold = 0; S.noHandT = 0; input.reset();
+  S.one = isOneHand();
   const cam = S.mode === 'camera';
-  $('#ready-title').textContent = cam ? '손이 보이나요? 동작을 하나씩 해 보세요' : '카드를 하나씩 눌러 보세요';
+  if (cam && tracker) tracker.setNumHands(S.one ? 1 : 2);
+  const free = S.one || DIFFS[S.diff].laneFree;
+  $('#ready-title').textContent = cam ? '손이 보이나요? 동작을 해 보세요' : '카드를 하나씩 눌러 보세요';
   $('#ready-tip').textContent = cam
-    ? `카메라에서 팔 길이만큼 떨어져 양손을 화면 좌우에 들어 주세요. ${DIFFS[S.diff].laneFree ? '쉬움 난이도는 아무 손으로 해도 됩니다. ' : '왼쪽 노트는 왼손, 오른쪽 노트는 오른손입니다. '}보(✋)를 1초간 들고 있으면 시작합니다.`
-    : `게임에서는 화면 아래 버튼이나 키보드(왼손 A·S·D / 오른손 J·K·L)로 연주합니다. ${DIFFS[S.diff].laneFree ? '쉬움 난이도는 어느 쪽 버튼이든 인정됩니다.' : '왼쪽 노트는 왼쪽 버튼, 오른쪽 노트는 오른쪽 버튼입니다.'}`;
+    ? (S.one
+      ? '한 손 모드입니다. 손바닥을 카메라 쪽으로 하고, 손 전체가 화면에 들어오도록 카메라에서 한 뼘 반(30cm) 넘게 떨어뜨려 주세요. 밝은 곳일수록 잘 잡힙니다. '
+      : `양손 모드입니다. 폰을 세워 두고 팔 길이만큼 떨어져 양손을 화면 좌우에 들어 주세요. ${free ? '쉬움은 아무 손으로 해도 됩니다. ' : '왼쪽 노트는 왼손, 오른쪽 노트는 오른손입니다. '}`)
+      + '보(✋)를 1초간 들고 있으면 시작합니다.'
+    : `게임에서는 화면 아래 버튼이나 키보드(왼손 A·S·D / 오른손 J·K·L)로 연주합니다. ${free ? '어느 쪽 버튼이든 인정됩니다.' : '왼쪽 노트는 왼쪽 버튼, 오른쪽 노트는 오른쪽 버튼입니다.'}`;
   $$('.chk kbd').forEach((e) => (e.style.display = cam ? 'none' : ''));
   $('#ready-bar').style.display = cam ? '' : 'none';
   $('#ready-status').style.display = cam ? '' : 'none';
   $('#scr-ready').style.justifyContent = cam ? 'flex-end' : 'center';
+  $('#scr-ready').classList.toggle('cam', cam);
   show('ready');
 }
 $$('.chk').forEach((el) => el.addEventListener('pointerdown', () => { if (S.mode !== 'camera') { audio.ensure(); markCheck(el.dataset.g); } }));
 function updateReady(dt) {
-  if (S.mode !== 'camera') return;
+  if (S.mode !== 'camera' || !tracker) return;
+  // 카메라는 도는데 손이 한 번도 안 잡히면: 일부 기기는 GPU 방식에서 인식이 안 되므로 호환(CPU) 방식으로 바꿔 본다
+  if (tracker.detections === 0 && tracker.framesSince > 20) {
+    S.noHandT += dt;
+    if (S.noHandT > 6 && tracker.delegate === 'GPU' && !S.triedCpu) {
+      S.triedCpu = true; S.noHandT = 0;
+      toast('손이 잡히지 않아 호환 방식으로 바꿔 봅니다…', 0);
+      tracker.switchDelegate('CPU').then((okSw) => toast(okSw ? '호환 방식으로 바꿨습니다. 손 전체를 화면에 보여 주세요.' : '호환 방식 전환에 실패했습니다.', 3500));
+    } else if (S.noHandT > 12) {
+      S.noHandT = -30;
+      toast('손이 계속 안 잡혀요. 밝은 곳에서, 손바닥을 카메라 쪽으로, 손 전체가 화면에 들어오게 해 보세요.', 6000);
+    }
+  } else S.noHandT = 0;
   const palm = input.stable[0] === 'P' || input.stable[1] === 'P';
   S.readyHold = palm ? S.readyHold + dt : Math.max(0, S.readyHold - dt * 2);
   $('#ready-bar i').style.width = Math.min(100, S.readyHold * 100) + '%';
@@ -576,6 +640,13 @@ function openSettings() {
   bind('offcam', 'offCam', (v) => v + 'ms'); bind('offkey', 'offKey', (v) => v + 'ms');
   bind('speed', 'speed', (v) => '×' + (+v).toFixed(1)); bind('music', 'music', (v) => Math.round(v * 100) + '%');
   bind('sfx', 'sfx', (v) => Math.round(v * 100) + '%'); bind('cam', 'cam', (v) => Math.round(v * 100) + '%');
+  const dl = $('#s-delegate'); dl.value = settings.delegate;
+  dl.onchange = () => {
+    settings.delegate = dl.value; LS.set('rpb.settings', settings);
+    if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? `손 인식 처리 방식: ${tracker.delegate}` : ''; });
+  };
+  const dbg = $('#s-debug'); dbg.checked = !!settings.debug;
+  dbg.onchange = () => { settings.debug = dbg.checked; LS.set('rpb.settings', settings); };
   show('settings');
 }
 async function startCalib(mode) {
@@ -600,15 +671,21 @@ const click = (id, fn) => $(id).addEventListener('click', () => {
   if (!cheerTried) { cheerTried = true; audio.loadSample('cheer', 'assets/sfx/cheer.wav'); } // VARCO 환호 효과음(결과 화면)
   fn();
 });
-click('#btn-cam', async () => { if (await initCamera()) { S.mode = 'camera'; show('select'); } });
-click('#btn-cam-retry', async () => { if (await initCamera()) { S.mode = 'camera'; show('select'); } });
-click('#btn-cam-touch', () => { S.mode = 'touch'; show('select'); });
-click('#btn-touch', () => { S.mode = 'touch'; show('select'); });
+const toSelect = (mode) => { S.mode = mode; renderDetail(); show('select'); };
+click('#btn-cam', async () => { if (await initCamera()) toSelect('camera'); });
+click('#btn-cam-retry', async () => { if (await initCamera()) toSelect('camera'); });
+click('#btn-cam-touch', () => toSelect('touch'));
+click('#btn-touch', () => toSelect('touch'));
 click('#btn-settings', openSettings);
 click('#btn-set-close', () => show(S.mode ? 'select' : 'title'));
 click('#btn-calib-cam', () => startCalib('camera'));
 click('#btn-calib-key', () => startCalib('touch'));
 click('#btn-back-title', () => show('title'));
+$$('#hands button').forEach((b) => b.addEventListener('click', () => {
+  audio.ensure(); audio.ui();
+  settings.hands = b.dataset.h === '1' ? 1 : 2; LS.set('rpb.settings', settings);
+  renderDetail();
+}));
 click('#btn-go', async () => {
   const s = S.songs[S.songIdx];
   try { await ensureSong(s); } catch (e) { toast('곡을 불러오지 못했습니다.'); return; }
@@ -636,11 +713,36 @@ function drawBg(time, pulse, dim) {
 function drawCamera() {
   if (!tracker || !video.videoWidth) return;
   const r = camRect();
-  ctx.save(); ctx.globalAlpha = settings.cam;
-  ctx.translate(W, 0); ctx.scale(-1, 1);
+  const playing = S.screen === 'play' || S.screen === 'pause';
+  ctx.save();
+  if (r.fit) { ctx.beginPath(); ctx.roundRect(r.x + 4, r.y, r.w - 8, r.h, 22); ctx.clip(); }
+  // 준비 화면에서는 내 손이 잘 보이도록 밝게, 플레이 중에는 노트가 잘 보이도록 설정값만큼
+  ctx.globalAlpha = playing ? settings.cam : Math.max(settings.cam, 0.92);
+  ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); // 거울처럼 좌우 반전
   ctx.drawImage(video, r.x, r.y, r.w, r.h);
   ctx.restore();
-  ctx.fillStyle = 'rgba(20,6,60,.28)'; ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = playing ? 'rgba(20,6,60,.25)' : 'rgba(20,6,60,.06)'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.restore();
+  if (r.fit) {
+    ctx.save(); ctx.strokeStyle = 'rgba(53,224,255,.8)'; ctx.lineWidth = 3; ctx.shadowColor = '#35e0ff'; ctx.shadowBlur = 12;
+    ctx.beginPath(); ctx.roundRect(r.x + 4, r.y, r.w - 8, r.h, 22); ctx.stroke(); ctx.restore();
+  }
+}
+// 준비 화면: 손이 안 잡힐 때 어디에 어떻게 보여 줘야 하는지 안내
+function drawHandGuide(time) {
+  const r = camRect(), R = L.R;
+  const cx = r.x + r.w / 2, cy = r.y + Math.min(r.h, H * 0.62) * 0.5, sz = Math.min(r.w, r.h) * 0.42;
+  const a = 0.55 + 0.25 * Math.sin(time * 4);
+  ctx.save();
+  ctx.setLineDash([12, 10]); ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,255,255,${a})`;
+  ctx.beginPath(); ctx.roundRect(cx - sz / 2, cy - sz / 2, sz, sz, 26); ctx.stroke(); ctx.setLineDash([]);
+  if (ok(IMG.hand_paper)) { ctx.globalAlpha = a * 0.7; ctx.drawImage(IMG.hand_paper, cx - sz * 0.33, cy - sz * 0.33, sz * 0.66, sz * 0.66); ctx.globalAlpha = 1; }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${Math.max(15, R * 0.5)}px "Jua",sans-serif`;
+  ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10,6,30,.85)'; ctx.lineJoin = 'round'; ctx.fillStyle = '#fff';
+  const msg = '손 전체가 이 안에 보이게';
+  ctx.strokeText(msg, cx, cy + sz / 2 + R * 0.7); ctx.fillText(msg, cx, cy + sz / 2 + R * 0.7);
+  ctx.restore();
 }
 function drawHands() {
   if (!tracker) return;
@@ -656,9 +758,16 @@ function drawHands() {
     ctx.stroke();
     ctx.shadowBlur = 0; ctx.fillStyle = '#fff';
     for (const [x, y] of P) { ctx.beginPath(); ctx.arc(x, y, Math.max(2, R * 0.06), 0, 7); ctx.fill(); }
+    const minY = Math.max(R * 1.6, Math.min(...P.map((p) => p[1])));
+    const hx = Math.max(R, Math.min(W - R, r.x + h.cx * r.w));
     if (h.g) {
-      const im = IMG[GESTURES[h.g].img], minY = Math.min(...P.map((p) => p[1]));
-      if (ok(im)) ctx.drawImage(im, r.x + h.cx * r.w - R * 0.6, minY - R * 1.5, R * 1.2, R * 1.2);
+      const im = IMG[GESTURES[h.g].img];
+      if (ok(im)) ctx.drawImage(im, hx - R * 0.6, minY - R * 1.5, R * 1.2, R * 1.2);
+    }
+    if (settings.debug && h.ext) { // 인식 정보: 검지·중지·약지·새끼가 펴졌는지(●) 접혔는지(○)
+      const txt = h.ext.map((e) => (e ? '●' : '○')).join('') + ' ' + (h.g || '-');
+      ctx.font = `${Math.max(13, R * 0.4)}px monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(txt, hx, minY - R * 1.75); ctx.fillStyle = '#fff'; ctx.fillText(txt, hx, minY - R * 1.75);
     }
     ctx.restore();
   }
@@ -697,7 +806,7 @@ function drawPlay(time, dt) {
   const P = S.play, R = L.R, t = P.t, JY = L.judgeY;
   const fever = Math.min(1, P.combo / 40);
   // 레인
-  for (let l = 0; l < 2; l++) {
+  for (let l = 0; l < L.n; l++) {
     const x = L.laneX[l], w = L.laneW;
     const g = ctx.createLinearGradient(0, 0, 0, JY + R * 2);
     g.addColorStop(0, 'rgba(10,6,30,0)'); g.addColorStop(0.5, 'rgba(10,6,30,.5)'); g.addColorStop(1, 'rgba(10,6,30,.72)');
@@ -712,7 +821,7 @@ function drawPlay(time, dt) {
     ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x - w / 2, 0); ctx.lineTo(x - w / 2, JY + R * 2); ctx.moveTo(x + w / 2, 0); ctx.lineTo(x + w / 2, JY + R * 2); ctx.stroke();
     // 판정 링 + 지금 인식된 동작
-    const cur = input.stable[l], col = cur ? GESTURES[cur].color : '#ffffff';
+    const cur = L.n === 1 ? input.stable[0] || input.stable[1] : input.stable[l], col = cur ? GESTURES[cur].color : '#ffffff';
     ctx.save();
     ctx.shadowColor = col; ctx.shadowBlur = 18 + 14 * P.pulse;
     ctx.strokeStyle = col; ctx.lineWidth = R * 0.13;
@@ -724,9 +833,11 @@ function drawPlay(time, dt) {
   // 마스코트(박자에 맞춰 통통)
   const mi = IMG['mascot_' + P.mascot];
   if (ok(mi)) {
-    const ms = Math.min(R * 3.4, (L.laneX[1] - L.laneX[0] - L.laneW) * 0.95);
+    // 레인이 하나(한 손 모드)면 마스코트는 왼쪽 아래로 비켜선다
+    const ms = L.n === 1 ? Math.min(R * 2.6, (W / 2 - L.laneW / 2) * 0.9) : Math.min(R * 3.4, (L.laneX[1] - L.laneX[0] - L.laneW) * 0.95);
+    const mx = L.n === 1 ? (W / 2 - L.laneW / 2) / 2 : W / 2;
     const sy = 1 + 0.07 * P.pulse, sx = 1 - 0.04 * P.pulse, jump = P.mascot === 'happy' ? Math.abs(Math.sin(time * 9)) * R * 0.25 : 0;
-    ctx.save(); ctx.translate(W / 2, JY + R * 1.2 - jump); ctx.scale(sx, sy);
+    ctx.save(); ctx.translate(mx, JY + R * 1.2 - jump); ctx.scale(sx, sy);
     ctx.globalAlpha = 0.95; ctx.drawImage(mi, -ms / 2, -ms, ms, ms); ctx.restore();
   }
   // 노트
@@ -784,13 +895,14 @@ function drawPlay(time, dt) {
   // 콤보
   ctx.textAlign = 'center';
   if (P.combo >= 2) {
-    const cs = R * 1.7 * (1 + 0.28 * P.comboPunch);
+    const cs = R * (L.n === 1 ? 1.25 : 1.7) * (1 + 0.28 * P.comboPunch);
     ctx.save(); ctx.shadowColor = fever > 0.5 ? '#ffd23f' : '#8b5cff'; ctx.shadowBlur = 24;
     ctx.fillStyle = '#fff'; ctx.font = `${cs}px "Russo One",sans-serif`;
-    ctx.fillText(P.combo, W / 2, H * 0.3);
+    const cx = L.n === 1 ? W / 2 + L.laneW / 2 + (W / 2 - L.laneW / 2) / 2 : W / 2;
+    ctx.fillText(P.combo, cx, H * 0.3);
     ctx.restore();
     ctx.fillStyle = fever > 0.5 ? '#ffd23f' : '#d8ccff'; ctx.font = `${R * 0.46}px "Russo One",sans-serif`;
-    ctx.fillText('COMBO', W / 2, H * 0.3 + R * 1.15);
+    ctx.fillText('COMBO', cx, H * 0.3 + R * 1.15);
   }
   // 카운트다운·안내
   if (t < 0.6) {
@@ -805,7 +917,8 @@ function drawPlay(time, dt) {
   }
   if (t < 5 && !P.calib) {
     ctx.globalAlpha = Math.min(1, (5 - t) / 1); ctx.fillStyle = '#fff'; ctx.font = `${Math.max(14, R * 0.5)}px "Jua",sans-serif`;
-    if (P.D.laneFree) ctx.fillText('아무 손이나 OK!', W / 2, JY - R * 2.6);
+    if (P.one) ctx.fillText('한 손으로 OK!', W / 2, JY + R * 1.9);
+    else if (P.D.laneFree) ctx.fillText('아무 손이나 OK!', W / 2, JY - R * 2.6);
     else { ctx.fillText('왼손', L.laneX[0], JY + R * 1.9); ctx.fillText('오른손', L.laneX[1], JY + R * 1.9); }
     ctx.globalAlpha = 1;
   }
@@ -881,6 +994,7 @@ function frame(ts) {
   drawStageFx(time, pulse, P ? Math.min(1, P.combo / 40) : 0.15);
   if (P) drawPlay(time, dt); else drawFx(dt);
   if (camOn) drawHands();
+  if (camOn && S.screen === 'ready' && tracker.hands.length === 0) drawHandGuide(time);
   ctx.restore();
   requestAnimationFrame(frame);
 }
@@ -888,7 +1002,7 @@ function frame(ts) {
 // ───────────────────────── 시작
 resize();
 audio.musicVol = settings.music; audio.sfxVol = settings.sfx;
-initSongs().then(() => { if (Q.get('mode') === 'touch') { S.mode = 'touch'; show('select'); } });
+initSongs().then(() => { if (Q.get('mode') === 'touch') toSelect('touch'); });
 {
   // 카메라를 쓸 수 없는 환경이면 첫 화면에서 바로 알려 준다
   const sup = cameraSupport();

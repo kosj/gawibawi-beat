@@ -12,11 +12,12 @@ export const GESTURES = {
 // win: 판정 범위(ms) [PERFECT, GREAT, GOOD] — 카메라 입력 기준(30fps·인식 지연 감안해 넉넉하게)
 // approach: 노트가 화면에 나타나 판정선까지 오는 시간(초)
 // handGap: 같은 손 노트 최소 간격(초), anyGap: 모든 노트 사이 최소 간격(초)
+// soloGap: 한 손 모드에서 노트 사이 최소 간격(초) — 한 손으로 동작을 바꿀 수 있는 속도
 // missMult: 미스 한 번이 PERFECT 몇 번어치 게이지를 깎는지(클리어에 필요한 성공률을 정한다)
 export const DIFFS = {
   easy: {
     key: 'easy', label: 'EASY', ko: '쉬움', color: '#5dffa9',
-    win: [110, 180, 280], approach: 2.3, handGap: 0.55, anyGap: 0.5,
+    win: [110, 180, 280], approach: 2.3, handGap: 0.55, anyGap: 0.5, soloGap: 0.5,
     laneFree: true, missMult: 2.5, introGestures: 0.28, holdFrom: 0.4, doubles: false,
     cells: {
       1: ['x.......', 'x...x...'],
@@ -26,7 +27,7 @@ export const DIFFS = {
   },
   normal: {
     key: 'normal', label: 'NORMAL', ko: '보통', color: '#ffd23f',
-    win: [90, 150, 240], approach: 1.9, handGap: 0.42, anyGap: 0.2,
+    win: [90, 150, 240], approach: 1.9, handGap: 0.42, anyGap: 0.2, soloGap: 0.42,
     laneFree: false, missMult: 4, introGestures: 0.1, holdFrom: 0.2, doubles: 'same',
     cells: {
       1: ['x...x...', 'x.x.x...'],
@@ -36,7 +37,7 @@ export const DIFFS = {
   },
   hard: {
     key: 'hard', label: 'HARD', ko: '어려움', color: '#ff5c7a',
-    win: [70, 120, 200], approach: 1.55, handGap: 0.34, anyGap: 0.14,
+    win: [70, 120, 200], approach: 1.55, handGap: 0.34, anyGap: 0.14, soloGap: 0.29,
     laneFree: false, missMult: 5.5, introGestures: 0, holdFrom: 0.1, doubles: 'mixed',
     cells: {
       1: ['x...x.x.', 'x.x.x.x.'],
@@ -92,8 +93,10 @@ const TEMPLATE = [1, 1, 2, 2, 2, 3, 3, 2, 1, 2, 3, 3, 3, 3, 2, 2]; // 에너지 
 const MOTIFS2 = [['R', 'P'], ['P', 'R']];
 const MOTIFS3 = [['R', 'P', 'S'], ['R', 'S', 'P', 'S'], ['P', 'R', 'S', 'R'], ['R', 'P', 'R', 'S'], ['S', 'P', 'R']];
 
-export function buildChart(an, diffKey, seedStr = '') {
-  const D = DIFFS[diffKey];
+// opts.oneHand: 한 손 모드(폰을 들고 한 손으로) — 레인 하나, 양손 동시 노트 없음, 간격은 soloGap
+export function buildChart(an, diffKey, seedStr = '', opts = {}) {
+  let D = DIFFS[diffKey];
+  if (opts.oneHand) D = { ...D, laneFree: true, doubles: false, anyGap: D.soloGap, oneHand: true };
   const rnd = rng32(hashStr(seedStr + '|' + diffKey));
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const beats = an.beats;
@@ -204,7 +207,8 @@ export function buildChart(an, diffKey, seedStr = '') {
       if (isEnding && p >= D.holdFrom && lvl >= 2 && rnd() < 0.75) {
         cell = D.key === 'easy' ? 'h.......' : D.key === 'normal' ? 'h...x.x.' : 'h.x.x.xx';
       }
-      if (D.key === 'easy') hand = p < 0.5 ? ph % 2 : (ph + bi) % 2;
+      if (D.oneHand) hand = 0;
+      else if (D.key === 'easy') hand = p < 0.5 ? ph % 2 : (ph + bi) % 2;
 
       for (let s = 0; s < 8; s++) {
         const c = cell[s];
@@ -255,6 +259,7 @@ function avg(arr, i, n) {
 }
 
 function finalize(notes, an, D) {
+  if (D.oneHand) notes.forEach((n) => { n.lane = 0; });
   notes.sort((a, b) => a.t - b.t || a.lane - b.lane);
   notes.forEach((n) => { n.t = Math.round(n.t * 1000) / 1000; n.dur = Math.round(n.dur * 1000) / 1000; });
   const judgments = notes.reduce((a, n) => a + 1 + (n.dur > 0 ? 1 : 0), 0);
