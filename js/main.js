@@ -19,7 +19,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', gpuBroken: false, vib: true, shake: !window.matchMedia('(prefers-reduced-motion: reduce)').matches }, LS.get('rpb.settings', {}));
+const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', gpuBroken: false, vib: true, voice: true, shake: !window.matchMedia('(prefers-reduced-motion: reduce)').matches }, LS.get('rpb.settings', {}));
 if (settings.cam === 0.55) settings.cam = 0.7; // 예전 기본값은 너무 어두웠다
 const best = LS.get('rpb.best', {});
 const Q = new URLSearchParams(location.search);
@@ -34,6 +34,7 @@ function isOneHand() {
   return S.mode === 'camera' && H > W * 1.15; // 세로 화면 = 손에 든 폰
 }
 window.__game = S;
+window.__audio = audio; // 테스트용
 
 // ───────────────────────── 이미지
 const IMG = {};
@@ -114,6 +115,7 @@ window.addEventListener('resize', resize);
 Object.values(IMG).forEach((im) => im.addEventListener('load', () => L && buildNoteSprites()));
 
 function show(name) {
+  if (name !== 'select' && name !== 'settings') audio.stopPreview();
   S.screen = name;
   document.body.dataset.screen = name;
   $$('.screen').forEach((e) => e.classList.toggle('on', e.id === 'scr-' + name));
@@ -163,6 +165,30 @@ async function selectSong(i) {
   renderDetail();
   if (s.custom && !s.fileData) { $('#file').click(); return; }
   if (!s.stats) { try { await ensureSong(s); } catch (e) { toast(tr('toast.loadFail', { msg: e.message })); } renderDetail(); }
+  startPreview();
+}
+// 미리듣기: 곡의 1/3쯤 되는 마디 첫 박부터 12초. 빠르게 넘겨 보면 마지막 곡만 재생한다.
+let previewTok = 0;
+async function startPreview() {
+  const s = S.songs[S.songIdx], tok = ++previewTok;
+  if (!s || (s.custom && !s.fileData) || AUTO) { audio.stopPreview(); return; }
+  try {
+    if (!s.buffer) {
+      const ab = s.fileData || await (await fetch(s.file)).arrayBuffer();
+      const buf = await audio.decode(ab.slice(0));
+      if (!s.buffer) s.buffer = buf;
+    }
+  } catch (e) { return; }
+  if (tok !== previewTok || S.screen !== 'select') return;
+  const an = s.analysis, dur = s.buffer.duration;
+  let off = dur * 0.33;
+  if (an && an.beats && an.beats.length) {
+    const b = an.beats, db = an.downbeat || 0;
+    let k = b.findIndex((x) => x >= off); if (k < 0) k = 0;
+    while (k > 0 && (k - db) % 4 !== 0) k--;
+    off = b[k];
+  }
+  audio.preview(s.buffer, Math.max(0, Math.min(off, dur - 13)));
 }
 function renderDetail() {
   const s = S.songs[S.songIdx]; if (!s) return;
@@ -341,7 +367,31 @@ function camRect() {
 const KEYS = { KeyA: [0, 'R'], KeyS: [0, 'S'], KeyD: [0, 'P'], KeyJ: [1, 'R'], KeyK: [1, 'S'], KeyL: [1, 'P'] };
 const inTime = (ts) => (S.play && !S.paused ? audio.songTimeAt(ts) - settings.offKey / 1000 : performance.now() / 1000);
 function keyEl(lane, g) { return $(`#pad .side[data-lane="${lane}"] .key[data-g="${g}"]`); }
+// 메뉴 키보드 조작: ←→ 곡, ↑↓ 난이도, Enter 시작, Esc 뒤로
+function menuKey(e) {
+  const tag = document.activeElement && document.activeElement.tagName;
+  const field = tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+  const enter = (e.code === 'Enter' || e.code === 'NumpadEnter') && !field && tag !== 'BUTTON' && tag !== 'A';
+  const press = (id) => { e.preventDefault(); const b = $(id); if (b && !b.disabled && !b.hidden) b.click(); };
+  if (S.screen === 'select') {
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+      e.preventDefault(); const n = S.songs.length; if (!n) return true;
+      audio.ensure(); audio.ui(); selectSong((S.songIdx + (e.code === 'ArrowRight' ? 1 : n - 1)) % n); return true;
+    }
+    if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      e.preventDefault(); const ks = ['easy', 'normal', 'hard'];
+      S.diff = ks[Math.max(0, Math.min(2, ks.indexOf(S.diff) + (e.code === 'ArrowDown' ? 1 : -1)))]; audio.ensure(); audio.ui(); renderDetail(); return true;
+    }
+    if (enter) { press('#btn-go'); return true; }
+    if (e.code === 'Escape') { press('#btn-back-title'); return true; }
+  } else if (S.screen === 'title' && enter) { press('#btn-touch'); return true; }
+  else if (S.screen === 'ready') { if (enter) { press('#btn-ready-go'); return true; } if (e.code === 'Escape') { press('#btn-ready-back'); return true; } }
+  else if (S.screen === 'result') { if (enter) { press('#btn-r-retry'); return true; } if (e.code === 'Escape') { press('#btn-r-next'); return true; } }
+  else if (S.screen === 'settings' && e.code === 'Escape') { press('#btn-set-close'); return true; }
+  return false;
+}
 window.addEventListener('keydown', (e) => {
+  if (S.screen !== 'play' && S.screen !== 'pause' && !e.repeat && menuKey(e)) return;
   if (e.code === 'Escape' || (e.code === 'Space' && (S.screen === 'play' || S.screen === 'pause'))) { e.preventDefault(); togglePause(); return; }
   const k = KEYS[e.code]; if (!k || e.repeat) return;
   if (S.mode === 'camera' && S.screen === 'play') return;
@@ -362,16 +412,16 @@ $$('#pad .key').forEach((el) => {
 // ───────────────────────── 이펙트
 // 타격감 원칙: 한 번의 타격에 시각·소리·진동을 동시에 겹치고, 짧고 강하게, 콤보가 쌓일수록 더 크게.
 const FX = {
-  rings: [], parts: [], texts: [], pillars: [], pops: [], bursts: [], ghosts: [],
-  flash: [0, 0], punch: [0, 0], shake: 0, zoom: 0, white: 0, red: 0, sun: 0, banner: null, q: 1, ember: 0,
+  rings: [], parts: [], texts: [], pillars: [], pops: [], bursts: [], ghosts: [], flies: [],
+  flash: [0, 0], punch: [0, 0], shake: 0, zoom: 0, white: 0, red: 0, gold: 0, sun: 0, banner: null, callout: null, q: 1, ember: 0, fire: 0,
 };
 const PALETTE = ['#ff5c7a', '#ffd23f', '#35e0ff', '#8b5cff', '#5dffa9', '#ffffff'];
 const TIER_COLOR = ['#ffffff', '#35e0ff', '#ffd23f', '#ff8a3d', '#ff5ccf'];
 const feverTier = (combo) => (combo >= 100 ? 4 : combo >= 50 ? 3 : combo >= 25 ? 2 : combo >= 10 ? 1 : 0);
 const qn = (n) => Math.max(1, Math.round(n * FX.q)); // 느린 기기에서는 입자 수를 줄인다
 function fxReset() {
-  for (const k of ['rings', 'parts', 'texts', 'pillars', 'pops', 'bursts', 'ghosts']) FX[k].length = 0;
-  FX.banner = null; FX.shake = FX.zoom = FX.white = FX.red = FX.sun = 0; FX.flash = [0, 0]; FX.punch = [0, 0];
+  for (const k of ['rings', 'parts', 'texts', 'pillars', 'pops', 'bursts', 'ghosts', 'flies']) FX[k].length = 0;
+  FX.banner = FX.callout = null; FX.shake = FX.zoom = FX.white = FX.red = FX.gold = FX.sun = 0; FX.flash = [0, 0]; FX.punch = [0, 0];
 }
 function part(type, x, y, vx, vy, life, color, r, grav = 500) {
   FX.parts.push({ type, x, y, vx, vy, life, age: 0, color, r, grav, rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 14 });
@@ -402,8 +452,8 @@ function burst(x, y, color, n, power = 1) { // 작은 점·별
   trim();
 }
 function ring(x, y, color, size = 1, life = 0.45, fill = false) { FX.rings.push({ x, y, color, age: 0, life, size, fill }); }
-function floatText(x, y, txt, color, size = 1, sub = '', rainbow = false) {
-  FX.texts.push({ x, y, txt, color, age: 0, life: 0.75, size, sub, rainbow, rot: (Math.random() - 0.5) * 0.14 });
+function floatText(x, y, txt, color, size = 1, sub = '', rainbow = false, chain = 0) {
+  FX.texts.push({ x, y, txt, color, age: 0, life: 0.75, size, sub, rainbow, chain, rot: (Math.random() - 0.5) * 0.14 });
 }
 function confetti(n = 90) {
   n = qn(n);
@@ -451,6 +501,7 @@ function celebrate(P, combo) {
   confetti(60 + tier * 25);
   for (let i = 0; i < 2 + tier; i++) FX.bursts.push({ at: 0.06 + 0.13 * i, x: W * (0.15 + Math.random() * 0.7), y: H * (0.14 + Math.random() * 0.36), color: PALETTE[i % 5] });
   audio.milestone(MILESTONES.indexOf(combo), tier);
+  say(combo === 10 ? 'nice' : combo === 25 ? 'fever' : combo === 50 ? 'superfever' : combo === 100 ? 'maxfever' : ['excellent', 'amazing', 'incredible', 'unstoppable'][MILESTONES.indexOf(combo) % 4], 3);
   vib([30, 40, 30, 40, 70]);
   P.mascot = 'happy'; P.mascotT = 1.4;
 }
@@ -461,6 +512,57 @@ function comboBreak(lost) {
   floatText(c.x, c.y, 'COMBO BREAK', '#ff8fa3', 0.8, tr('fx.break', { n: lost }));
   FX.red = Math.max(FX.red, 0.38); shake(8);
   audio.comboBreak(); vib(80);
+}
+// 아나운서 음성(assets/voice/manifest.json에 있는 것만 불러온다)
+let voiceTried = false;
+function loadVoices() {
+  if (voiceTried) return; voiceTried = true;
+  fetch('assets/voice/manifest.json').then((r) => (r.ok ? r.json() : [])).then((list) => {
+    if (!Array.isArray(list) || !list.length) return;
+    $('#lbl-voice').hidden = false;
+    for (const v of list) audio.loadSample('v_' + v, `assets/voice/${v}.mp3`);
+  }).catch(() => {});
+}
+function say(name, prio = 1) { if (settings.voice && name) audio.voice(name, 1, prio); }
+
+// PERFECT만 연속으로 이어질 때: 금빛 테두리 + 레인 빛기둥 + 외침
+const STREAK_STEPS = [10, 25, 50, 100];
+function streakFx(P, n, talk) {
+  const lv = n >= 100 ? 3 : n >= 50 ? 2 : n >= 25 ? 1 : 0;
+  const word = ['EXCELLENT!', 'AMAZING!', 'INCREDIBLE!', 'UNSTOPPABLE!'][lv];
+  FX.callout = { txt: word, sub: tr('fx.pstreak', { n }), age: 0, life: 1.25, lv };
+  FX.gold = Math.max(FX.gold, 0.7 + lv * 0.1);
+  for (let l = 0; l < L.n; l++) {
+    FX.pillars.push({ x: L.laneX[l], color: '#ffd23f', age: 0, life: 0.7, a: 0.75 });
+    sparks(L.laneX[l], L.judgeY, '#ffe27a', 18, 1.3); ring(L.laneX[l], L.judgeY, '#ffd23f', 1.8, 0.55);
+  }
+  const c = comboPos(); ring(c.x, c.y, '#ffe27a', 2.2, 0.6); burst(c.x, c.y, '#fff3b0', 16, 1.4);
+  FX.zoom = Math.max(FX.zoom, 0.025); shake(7 + lv * 2);
+  audio.streak(lv); if (talk) say(['excellent', 'amazing', 'incredible', 'unstoppable'][lv], 2);
+  vib([20, 30, 20, 30, 40]);
+}
+// 지금까지의 판정으로 매긴 실시간 등급
+const RANK_ORDER = SCORE.ranks.map((r) => r[0]);
+const RANK_COLOR = { 'S+': null, S: '#ffd23f', A: '#ff78c8', B: '#35e0ff', C: '#5dffa9', D: '#b9b0d9' };
+function liveRank(P) {
+  const c = P.counts, judged = c.perfect + c.great + c.good + c.miss;
+  if (judged < 12) return null;
+  return rankOf(SCORE.max * (SCORE.accShare * (P.acc / judged) + (1 - SCORE.accShare) * Math.min(1, P.maxCombo / judged)));
+}
+function updateRank(P) {
+  const r = liveRank(P); if (!r) return;
+  if (P.rank && r !== P.rank) {
+    const up = RANK_ORDER.indexOf(r) < RANK_ORDER.indexOf(P.rank);
+    P.rankPunch = up ? 1 : -1;
+    if (up && P.t - P.rankUpT > 2.5) {
+      P.rankUpT = P.t;
+      const rp = P.rankPos || { x: W - 60, y: 30 };
+      ring(rp.x, rp.y, RANK_COLOR[r] || '#ffffff', 1.2, 0.5); sparks(rp.x, rp.y, '#ffe27a', 14, 0.8);
+      floatText(rp.x - L.R * 0.4, rp.y + L.R * 1.3, tr('fx.rankup'), '#ffe27a', 0.6);
+      audio.rankUp(); say('rankup', 1);
+    }
+  }
+  P.rank = r;
 }
 
 // ───────────────────────── 플레이
@@ -495,6 +597,7 @@ function startPlay(song, diffKey, opts = {}) {
     t: -PREROLL, beatIdx: 0, pulse: 0, comboPunch: 0, shownScore: 0,
     mascot: 'idle', mascotT: 0, countStep: 4, endAt: Math.min(dur, last.t + last.dur + 2.0), ended: false, endT: 0,
     autoIdx: 0, autoRel: [], laneG: [null, null],
+    pstreak: 0, rank: null, rankPunch: 0, rankUpT: -9, scorePunch: 0, rankPos: null,
   };
   input.reset();
   fxReset();
@@ -502,6 +605,7 @@ function startPlay(song, diffKey, opts = {}) {
   audio.setVolumes(settings.music, settings.sfx);
   audio.start(opts.calib ? null : song.buffer, PREROLL);
   show('play');
+  if (!opts.calib) setTimeout(() => S.play && S.play.t < 0 && say('go', 4), 250);
 }
 
 function score(P) {
@@ -514,27 +618,40 @@ function applyJudge(n, judge, err, lane) {
   const x = L.laneX[n.lane], y = L.judgeY;
   if (judge === 'miss') {
     const lost = P.combo;
-    P.combo = 0; P.gauge = Math.max(0, P.gauge - P.gaugeUnit * P.D.missMult);
+    P.combo = 0; P.pstreak = 0; P.gauge = Math.max(0, P.gauge - P.gaugeUnit * P.D.missMult);
     P.mascot = 'sad'; P.mascotT = 0.9;
     FX.flash[n.lane] = -1;
     floatText(x, y - L.R * 2, 'MISS', JUDGE_UI.miss.color, 0.9);
     if (lost >= 10) comboBreak(lost);
     else { FX.red = Math.max(FX.red, 0.14); shake(2.5); audio.miss(); vib(25); }
+    if (!P.calib) updateRank(P);
     return;
   }
+  const before = P.calib ? 0 : score(P);
+  P.pstreak = judge === 'perfect' ? P.pstreak + 1 : 0;
   P.acc += SCORE.weight[judge];
   P.combo++; P.maxCombo = Math.max(P.maxCombo, P.combo); P.comboPunch = 1;
   if (P.combo >= 2) FX.ghosts.push({ n: P.combo, age: 0 });
   P.gauge = Math.min(100, P.gauge + P.gaugeUnit * G[judge]);
   if (err !== null) P.errs.push(err);
   const ui = JUDGE_UI[judge];
-  const sub = err !== null && judge !== 'perfect' ? tr(err < 0 ? 'fx.early' : 'fx.late') : '';
-  floatText(x, y - L.R * 2.1, ui.txt, ui.color, judge === 'perfect' ? 1.25 : 1, sub, judge === 'perfect');
+  const chain = judge === 'perfect' && P.pstreak >= 3 ? P.pstreak : 0;
+  const sub = chain ? '×' + chain : err !== null && judge !== 'perfect' ? tr(err < 0 ? 'fx.early' : 'fx.late') : '';
+  floatText(x, y - L.R * 2.1, ui.txt, ui.color, judge === 'perfect' ? 1.25 + Math.min(0.35, chain * 0.012) : 1, sub, judge === 'perfect', chain);
   hitFx(n, judge, lane, P);
   audio.hit(n.g, judge, P.combo);
   if (P.mascotT <= 0 || P.mascot !== 'sad') { P.mascot = P.combo >= 10 ? 'happy' : 'idle'; }
   if (P.calib) return;
-  if (MILESTONES.includes(P.combo)) celebrate(P, P.combo);
+  const gain = score(P) - before;
+  if (gain > 0) { // 얻은 점수가 숫자로 튀어나와 점수판으로 날아간다
+    FX.flies.push({ x, y: y - L.R * 3.1, txt: '+' + gain.toLocaleString(), color: ui.color, age: 0, big: judge === 'perfect' });
+    if (FX.flies.length > 14) FX.flies.shift();
+  }
+  updateRank(P);
+  const mile = MILESTONES.includes(P.combo);
+  const sk = P.pstreak >= 100 ? P.pstreak % 50 === 0 : STREAK_STEPS.includes(P.pstreak);
+  if (sk) streakFx(P, P.pstreak, !mile);
+  if (mile) celebrate(P, P.combo);
   else if (P.combo % 10 === 0) { // 고지 사이의 10콤보마다 작은 축하
     const c = comboPos(); sparks(c.x, c.y, TIER_COLOR[feverTier(P.combo)], 14, 0.9); ring(c.x, c.y, '#ffffff', 1.6, 0.4);
     audio.miniCheer(); vib(25);
@@ -643,11 +760,13 @@ function finishPlay() {
   for (const n of P.notes) if (n.state === 0) { n.state = 5; P.counts.miss += n.dur > 0 ? 2 : 1; } else if (n.state === 3) { n.state = 5; P.counts.miss++; }
   if (P.calib) return;
   const fc = P.counts.miss === 0 && P.notes.length > 0;
+  const ap = fc && P.counts.great === 0 && P.counts.good === 0;
   const clear = P.gauge >= SCORE.gauge.clear;
-  FX.banner = { txt: fc ? 'FULL COMBO!!' : clear ? 'CLEAR!' : tr('fx.tooBad'), age: 0, life: 1.9, big: true, tier: fc ? 4 : clear ? 2 : 0 };
+  FX.banner = { txt: ap ? 'ALL PERFECT!!' : fc ? 'FULL COMBO!!' : clear ? 'CLEAR!' : tr('fx.tooBad'), age: 0, life: 1.9, big: true, tier: fc ? 4 : clear ? 2 : 0, rainbow: ap };
+  say(ap ? 'allperfect' : fc ? 'fullcombo' : clear ? 'clear' : null, 5);
   if (fc || clear) {
-    confetti(fc ? 160 : 100); FX.sun = 1; FX.white = 0.3; shake(8); vib([40, 50, 40, 50, 90]);
-    for (let i = 0; i < (fc ? 7 : 4); i++) FX.bursts.push({ at: 0.1 + i * 0.18, x: W * (0.12 + Math.random() * 0.76), y: H * (0.12 + Math.random() * 0.4), color: PALETTE[i % 5] });
+    confetti(ap ? 220 : fc ? 160 : 100); FX.sun = 1; FX.white = ap ? 0.5 : 0.3; if (fc) FX.gold = 1; shake(fc ? 12 : 8); vib([40, 50, 40, 50, 90]);
+    for (let i = 0; i < (ap ? 10 : fc ? 7 : 4); i++) FX.bursts.push({ at: 0.1 + i * 0.18, x: W * (0.12 + Math.random() * 0.76), y: H * (0.12 + Math.random() * 0.4), color: PALETTE[i % 5] });
     P.mascot = 'happy';
   } else P.mascot = 'sad';
   P.mascotT = 9;
@@ -671,9 +790,15 @@ function showResult() {
   }
   const sc = score(P), rank = rankOf(sc);
   const key = P.song.id + ':' + P.D.key + (P.one ? ':1' : '');
-  if (!AUTO && (!best[key] || best[key].score < sc)) { best[key] = { score: sc, rank, combo: P.maxCombo }; LS.set('rpb.best', best); }
+  const prev = best[key], newRec = !prev || prev.score < sc;
+  if (!AUTO && newRec) { best[key] = { score: sc, rank, combo: P.maxCombo }; LS.set('rpb.best', best); }
   const clear = P.gauge >= SCORE.gauge.clear, fc = P.counts.miss === 0;
-  $('#r-banner').textContent = tr(fc ? 'res.fc' : clear ? 'res.clear' : 'res.fail');
+  const ap = fc && P.counts.great === 0 && P.counts.good === 0;
+  $('#r-banner').textContent = tr(ap ? 'res.ap' : fc ? 'res.fc' : clear ? 'res.clear' : 'res.fail');
+  $('#r-banner').classList.toggle('rainbow', ap);
+  $('#r-rank').dataset.rank = rank;
+  for (const [id, on] of [['#r-fc', fc && !ap], ['#r-ap', ap], ['#r-nr', newRec]]) { const b = $(id); b.classList.remove('on'); b.hidden = !on; }
+  $('#r-prev').textContent = newRec && prev ? tr('res.prev', { d: '+' + (sc - prev.score).toLocaleString() }) : '';
   $('#r-song').textContent = `${loc(P.song.title)} · ${P.D.label} Lv.${P.chart.level}${P.one ? tr('res.one') : ''}`;
   $('#r-rank').textContent = rank;
   $('#r-masc').src = `assets/img/mascot_${clear ? 'happy' : 'sad'}.png`;
@@ -691,14 +816,34 @@ function showResult() {
   };
   // 점수 카운트업
   const el = $('#r-score'); const t0 = performance.now();
-  const tick = () => { const p = Math.min(1, (performance.now() - t0) / 900); el.textContent = Math.round(sc * (1 - (1 - p) ** 3)).toLocaleString(); if (p < 1 && S.screen === 'result') requestAnimationFrame(tick); };
+  let lastTick = 0;
+  const tick = () => {
+    const now = performance.now(), p = Math.min(1, (now - t0) / 1000);
+    el.textContent = Math.round(sc * (1 - (1 - p) ** 3)).toLocaleString();
+    if (p < 1 && now - lastTick > 55) { lastTick = now; audio.tick(p); }
+    if (p < 1 && S.screen === 'result') requestAnimationFrame(tick);
+  };
   S.lastPlay = { song: P.song, diff: P.D.key, score: sc, rank, counts: P.counts, maxCombo: P.maxCombo };
   S.play = null;
   show('result');
   tick();
   // 애니메이션 재시작
   const rk = $('#r-rank'); rk.style.animation = 'none'; void rk.offsetWidth; rk.style.animation = '';
-  setTimeout(() => S.screen === 'result' && audio.fanfare(clear), 500);
+  // 등급 도장이 찍히는 순간(애니메이션 0.9s 지연 + 0.5s의 착지점): 쾅 + 섬광 + 흔들림, 높은 등급은 폭죽
+  const big = rank === 'S+' || rank === 'S';
+  const at = (ms, fn) => setTimeout(() => S.screen === 'result' && fn(), ms);
+  at(1180, () => {
+    audio.stamp(big); shake(big ? 16 : 9); FX.white = Math.max(FX.white, big ? 0.55 : 0.3); vib(big ? [60, 40, 90] : 50);
+    if (settings.shake) { const pn = $('#scr-result .panel'); pn.classList.remove('jolt'); void pn.offsetWidth; pn.classList.add('jolt'); }
+    const fl = $('#flash'); fl.style.opacity = ''; fl.classList.remove('on'); void fl.offsetWidth; fl.style.setProperty('--a', big ? 0.75 : 0.4); fl.classList.add('on');
+    const r = $('#r-rank').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    ring(cx, cy, '#ffd23f', 2.4, 0.6); ring(cx, cy, '#ffffff', 1.6, 0.25, true); sparks(cx, cy, '#ffe27a', 26, 1.4); shards(cx, cy, '#ffd23f', 12, 1.2);
+    if (clear) confetti(big ? 140 : 70);
+    if (big) for (let i = 0; i < (rank === 'S+' ? 8 : 5); i++) FX.bursts.push({ at: 0.15 + i * 0.16, x: W * (0.1 + Math.random() * 0.8), y: H * (0.1 + Math.random() * 0.35), color: PALETTE[i % 5] });
+  });
+  at(1500, () => audio.fanfare(clear));
+  if (fc) at(1750, () => { const b = $(ap ? '#r-ap' : '#r-fc'); b.classList.add('on'); audio.milestone(4, 4); });
+  if (newRec) at(fc ? 2250 : 1800, () => { $('#r-nr').classList.add('on'); audio.newRecord(); say('newrecord', 3); FX.gold = 0.8; });
 }
 
 function togglePause() {
@@ -767,7 +912,7 @@ function openSettings() {
     settings.delegate = dl.value; settings.gpuBroken = false; LS.set('rpb.settings', settings);
     if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? tr('set.delegateNow', { mode: tracker.delegate }) : ''; });
   };
-  for (const [id, key] of [['vib', 'vib'], ['shake', 'shake'], ['fps', 'fps']]) {
+  for (const [id, key] of [['vib', 'vib'], ['shake', 'shake'], ['fps', 'fps'], ['voice', 'voice']]) {
     const el = $('#s-' + id); el.checked = !!settings[key];
     el.onchange = () => { settings[key] = el.checked; LS.set('rpb.settings', settings); if (key === 'vib' && el.checked) vib(30); };
   }
@@ -792,16 +937,16 @@ async function startCalib(mode) {
 let cheerTried = false;
 const click = (id, fn) => $(id).addEventListener('click', () => {
   audio.ensure(); audio.ui();
-  if (!cheerTried) { cheerTried = true; audio.loadSample('cheer', 'assets/sfx/cheer.wav'); } // VARCO 환호 효과음(결과 화면)
+  if (!cheerTried) { cheerTried = true; audio.loadSample('cheer', 'assets/sfx/cheer.wav'); loadVoices(); } // VARCO 환호 효과음·아나운서 음성
   fn();
 });
-const toSelect = (mode) => { S.mode = mode; renderDetail(); show('select'); };
+const toSelect = (mode) => { S.mode = mode; renderDetail(); show('select'); startPreview(); };
 click('#btn-cam', async () => { if (await initCamera()) toSelect('camera'); });
 click('#btn-cam-retry', async () => { if (await initCamera()) toSelect('camera'); });
 click('#btn-cam-touch', () => toSelect('touch'));
 click('#btn-touch', () => toSelect('touch'));
 click('#btn-settings', openSettings);
-click('#btn-set-close', () => show(S.mode ? 'select' : 'title'));
+click('#btn-set-close', () => { show(S.mode ? 'select' : 'title'); if (S.mode) startPreview(); });
 click('#btn-calib-cam', () => startCalib('camera'));
 click('#btn-calib-key', () => startCalib('touch'));
 click('#btn-back-title', () => show('title'));
@@ -815,14 +960,14 @@ click('#btn-go', async () => {
   try { await ensureSong(s); } catch (e) { toast(tr('toast.loadFail2')); return; }
   enterReady();
 });
-click('#btn-ready-back', () => show('select'));
+click('#btn-ready-back', () => { show('select'); startPreview(); });
 click('#btn-ready-go', go);
 click('#btn-pause', togglePause);
 click('#btn-resume', togglePause);
 click('#btn-retry', () => { const P = S.play; S.paused = false; audio.resume(); startPlay(P.song, P.D.key); });
-click('#btn-quit', () => { S.paused = false; audio.resume(); audio.stop(); S.play = null; renderDetail(); show('select'); });
+click('#btn-quit', () => { S.paused = false; audio.resume(); audio.stop(); S.play = null; renderDetail(); show('select'); startPreview(); });
 click('#btn-r-retry', () => startPlay(S.lastPlay.song, S.lastPlay.diff));
-click('#btn-r-next', () => { renderDetail(); show('select'); });
+click('#btn-r-next', () => { renderDetail(); show('select'); startPreview(); });
 
 // ───────────────────────── 그리기
 // 배경: 사진 맞추기 + 어둡게 덮기를 미리 한 장으로 그려 두고, 매 프레임은 그대로 한 번만 찍는다
@@ -966,7 +1111,16 @@ function drawPlay(time, dt) {
     ctx.strokeStyle = tier ? `hsla(${(time * 90 + l * 60) % 360},100%,72%,${0.22 + 0.1 * tier})` : 'rgba(255,255,255,.16)'; ctx.lineWidth = 2 + tier;
     ctx.beginPath(); ctx.moveTo(x - w / 2, 0); ctx.lineTo(x - w / 2, JY + R * 2); ctx.moveTo(x + w / 2, 0); ctx.lineTo(x + w / 2, JY + R * 2); ctx.stroke();
     // 판정 링 + 지금 인식된 동작
-    const cur = L.n === 1 ? input.stable[0] || input.stable[1] : input.stable[l], col = cur ? GESTURES[cur].color : '#ffffff';
+    const hot = P.pstreak >= 10;
+    const cur = L.n === 1 ? input.stable[0] || input.stable[1] : input.stable[l], col = cur ? GESTURES[cur].color : hot ? '#ffd23f' : '#ffffff';
+    if (hot || tier >= 2) { // 판정 링 위로 불꽃이 솟는다(연속 PERFECT·피버가 길수록 세게)
+      FX.fire += ((hot ? 26 + Math.min(40, P.pstreak * 0.4) : 0) + tier * 6) * FX.q * dt;
+      while (FX.fire >= 1) {
+        FX.fire--;
+        const a = Math.random() * 6.283, rr = R * (0.9 + Math.random() * 0.3);
+        part('dot', x + Math.cos(a) * rr, JY + Math.sin(a) * rr * 0.5, (Math.random() - 0.5) * 50, -260 - Math.random() * 260, 0.35 + Math.random() * 0.3, hot ? (Math.random() < 0.5 ? '#ffd23f' : '#ff9a3d') : TIER_COLOR[tier], 2.5 + Math.random() * 3.5, -300);
+      }
+    }
     ctx.save();
     ctx.beginPath(); ctx.arc(x, JY, R * (1.16 + 0.07 * P.pulse + 0.24 * FX.punch[l]), 0, 7);
     ctx.strokeStyle = col; ctx.globalAlpha = 0.18 + 0.14 * P.pulse; ctx.lineWidth = R * (0.42 + 0.12 * P.pulse); ctx.stroke(); // 빛 번짐(흐림 대신 넓은 선)
@@ -1028,8 +1182,42 @@ function drawPlay(time, dt) {
   if (!P.calib) { ctx.fillStyle = P.D.color; ctx.font = `${fs * 0.85}px "Russo One",sans-serif`; ctx.fillText(`${P.D.label} Lv.${P.chart.level}`, 12, 12 + fs * 1.9); }
   if (!P.calib) {
     const target = score(P); P.shownScore += (target - P.shownScore) * Math.min(1, dt * 12);
-    ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = `${fs * 1.5}px "Russo One",sans-serif`;
-    ctx.fillText(Math.round(P.shownScore).toLocaleString(), W - 12, 14 + fs * 0.8);
+    const sy = 14 + fs * 0.8, stxt = Math.round(P.shownScore).toLocaleString();
+    ctx.textAlign = 'right'; ctx.font = `${fs * 1.5}px "Russo One",sans-serif`;
+    const sw = ctx.measureText(stxt).width, sp2 = 1 + 0.22 * P.scorePunch;
+    ctx.save(); ctx.translate(W - 12, sy); ctx.scale(sp2, sp2);
+    ctx.fillStyle = P.scorePunch > 0.3 ? '#ffe27a' : '#fff'; ctx.fillText(stxt, 0, 0); ctx.restore();
+    P.scorePunch = Math.max(0, P.scorePunch - dt * 5);
+    // 실시간 등급: 점수 왼쪽에. 오르면 튀어 오르고 내려가면 붉게 흔들린다
+    if (P.rank) {
+      const rx = W - 12 - sw * 1.25 - fs * 1.4, rp = P.rankPunch; // 점수가 튕겨 커져도 겹치지 않게
+      P.rankPos = { x: rx, y: sy };
+      ctx.save(); ctx.translate(rx + (rp < 0 ? Math.sin(time * 60) * fs * 0.15 * -rp : 0), sy); ctx.scale(1 + 0.5 * Math.max(0, rp), 1 + 0.5 * Math.max(0, rp));
+      ctx.textAlign = 'center'; ctx.font = `${fs * 1.5}px "Russo One",sans-serif`; ctx.lineJoin = 'round';
+      ctx.lineWidth = fs * 0.25; ctx.strokeStyle = 'rgba(20,8,50,.9)'; ctx.strokeText(P.rank, 0, 0);
+      ctx.fillStyle = rp < -0.2 ? '#ff8fa3' : RANK_COLOR[P.rank] || `hsl(${(time * 200) % 360},100%,72%)`; ctx.fillText(P.rank, 0, 0);
+      ctx.restore();
+      P.rankPunch = rp > 0 ? Math.max(0, rp - dt * 2.5) : Math.min(0, rp + dt * 2.5);
+    }
+    // 얻은 점수: 잠깐 떠 있다가 곡선을 그리며 점수판으로 빨려 들어간다
+    const tx = W - 12 - sw / 2, ty = sy;
+    ctx.textAlign = 'center';
+    for (const f of FX.flies) {
+      f.age += dt;
+      const hold = 0.16, fly = 0.38;
+      let fx = f.x, fy = f.y - Math.min(1, f.age / hold) * R * 0.4, a = 1, fsz = (f.big ? 0.5 : 0.42) * R * easeOutBack(f.age / 0.12);
+      if (f.age > hold) {
+        const k = Math.min(1, (f.age - hold) / fly), e = k * k;
+        const sx0 = f.x, sy0 = f.y - R * 0.4, cx0 = sx0 + (tx - sx0) * 0.2, cy0 = ty + (sy0 - ty) * 0.1;
+        fx = (1 - e) ** 2 * sx0 + 2 * (1 - e) * e * cx0 + e * e * tx; fy = (1 - e) ** 2 * sy0 + 2 * (1 - e) * e * cy0 + e * e * ty;
+        fsz *= 1 - 0.45 * e; a = 1 - 0.3 * e;
+        if (k >= 1 && !f.done) { f.done = true; P.scorePunch = 1; }
+      }
+      ctx.globalAlpha = a; ctx.font = `${fsz}px "Russo One",sans-serif`; ctx.lineWidth = R * 0.09; ctx.strokeStyle = 'rgba(20,8,50,.85)';
+      ctx.strokeText(f.txt, fx, fy); ctx.fillStyle = f.color; ctx.fillText(f.txt, fx, fy);
+    }
+    ctx.globalAlpha = 1;
+    FX.flies = FX.flies.filter((f) => !f.done);
     // 그루브 게이지
     const gw = Math.min(W * 0.34, 260), gx = W - 12 - gw, gy = 14 + fs * 1.9, gh = Math.max(8, fs * 0.5);
     ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, gh / 2); ctx.fill();
@@ -1040,7 +1228,7 @@ function drawPlay(time, dt) {
   // 콤보: 칠 때마다 튀어 오르고, 단계가 오를수록 색과 불빛이 달라진다
   ctx.textAlign = 'center';
   const cpos = comboPos(), cx = cpos.x, cy = cpos.y, base = R * (L.n === 1 ? 1.3 : 1.8);
-  if (P.combo >= 2) {
+  if (P.combo >= 2 && !P.ended) { // 곡이 끝나면 마무리 배너에 자리를 비켜 준다
     const tcol = tier >= 4 ? `hsl(${(time * 240) % 360},100%,72%)` : TIER_COLOR[tier];
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
     if (tier) { // 숫자 뒤의 불빛
@@ -1187,7 +1375,8 @@ function drawFx(dt, time = 0) {
       ctx.fillStyle = g;
     } else ctx.fillStyle = f.color;
     ctx.fillText(f.txt, 0, 0);
-    if (f.sub) { ctx.font = `${R * 0.36}px "Jua",sans-serif`; ctx.lineWidth = R * 0.1; ctx.strokeText(f.sub, 0, R * 0.62); ctx.fillStyle = '#fff'; ctx.fillText(f.sub, 0, R * 0.62); }
+    if (f.chain) { ctx.font = `${R * (0.5 + Math.min(0.25, f.chain * 0.008))}px "Russo One",sans-serif`; ctx.lineWidth = R * 0.12; ctx.strokeText(f.sub, 0, R * 0.66); ctx.fillStyle = f.chain >= 10 ? '#ffd23f' : '#fff3b0'; ctx.fillText(f.sub, 0, R * 0.66); }
+    else if (f.sub) { ctx.font = `${R * 0.36}px "Jua",sans-serif`; ctx.lineWidth = R * 0.1; ctx.strokeText(f.sub, 0, R * 0.62); ctx.fillStyle = '#fff'; ctx.fillText(f.sub, 0, R * 0.62); }
     ctx.restore();
   }
   FX.texts = FX.texts.filter((f) => f.age < f.life);
@@ -1210,10 +1399,30 @@ function drawFx(dt, time = 0) {
     ctx.font = `${fs * sc}px "Black Han Sans","Russo One",sans-serif`;
     ctx.lineWidth = R * 0.2; ctx.strokeStyle = '#2a0d5c'; ctx.lineJoin = 'round';
     const ty = b.sub ? -fs * 0.26 : 0;
-    ctx.strokeText(b.txt, 0, ty); ctx.fillStyle = '#ffe27a'; ctx.fillText(b.txt, 0, ty);
+    ctx.strokeText(b.txt, 0, ty);
+    if (b.rainbow) { const tw = ctx.measureText(b.txt).width, g2 = ctx.createLinearGradient(-tw / 2, 0, tw / 2, 0); for (let i = 0; i <= 6; i++) g2.addColorStop(i / 6, `hsl(${(time * 220 + i * 55) % 360},100%,70%)`); ctx.fillStyle = g2; }
+    else ctx.fillStyle = '#ffe27a';
+    ctx.fillText(b.txt, 0, ty);
     if (b.sub) { ctx.font = `${fs * 0.46}px "Russo One",sans-serif`; ctx.lineWidth = R * 0.12; ctx.strokeText(b.sub, 0, fs * 0.56); ctx.fillStyle = col; ctx.fillText(b.sub, 0, fs * 0.56); }
     ctx.restore();
     if (b.age >= b.life) FX.banner = null;
+  }
+  // 외침(PERFECT 연속): 옆에서 비스듬히 날아 들어와 멈췄다가 반대로 빠져나간다
+  if (FX.callout) {
+    const c = FX.callout; c.age += dt;
+    const p = c.age / c.life, inn = Math.min(1, c.age / 0.14), out = Math.max(0, (p - 0.8) / 0.2);
+    const fs = R * (1.05 + c.lv * 0.12), cp = comboPos(), cb = R * (L.n === 1 ? 1.3 : 1.8);
+    const x = W / 2 + (1 - easeOutBack(inn)) * -W * 0.6 + out * out * W * 0.8, y = Math.min(JY - R * 1.7, cp.y + cb * 0.68 + R * 0.55 + fs * 0.62); // 콤보 글자 바로 아래
+    ctx.save(); ctx.translate(x, y); ctx.transform(1, 0, -0.18, 1, 0, 0); ctx.globalAlpha = 1 - out;
+    ctx.font = `${fs}px "Black Han Sans","Russo One",sans-serif`; ctx.lineJoin = 'round';
+    const tw = ctx.measureText(c.txt).width;
+    const g = ctx.createLinearGradient(0, -fs / 2, 0, fs / 2); g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#ffe27a'); g.addColorStop(1, '#ff9a3d');
+    ctx.fillStyle = 'rgba(40,14,80,.75)'; ctx.fillRect(-tw / 2 - fs * 0.5, -fs * 0.62, tw + fs, fs * 1.24 + R * 0.5);
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(-tw / 2 - fs * 0.5, -fs * 0.62, tw + fs, 3); ctx.fillRect(-tw / 2 - fs * 0.5, fs * 0.62 + R * 0.5 - 3, tw + fs, 3);
+    ctx.lineWidth = R * 0.2; ctx.strokeStyle = '#2a0d5c'; ctx.strokeText(c.txt, 0, 0); ctx.fillStyle = g; ctx.fillText(c.txt, 0, 0);
+    ctx.font = `${R * 0.4}px "Russo One","Jua",sans-serif`; ctx.lineWidth = R * 0.1; ctx.strokeText(c.sub, 0, fs * 0.62); ctx.fillStyle = '#fff3b0'; ctx.fillText(c.sub, 0, fs * 0.62);
+    ctx.restore();
+    if (c.age >= c.life) FX.callout = null;
   }
 }
 
@@ -1267,6 +1476,10 @@ function frame(ts) {
   ctx.restore();
   if (settings.fps) drawFps(dt);
   if (FX.white > 0.004) { ctx.fillStyle = `rgba(255,255,255,${FX.white})`; ctx.fillRect(0, 0, W, H); FX.white *= Math.exp(-dt * 12); }
+  if (FX.gold > 0.004) { // PERFECT 연속·신기록: 가장자리가 금빛으로 번쩍
+    ctx.globalAlpha = Math.min(1, FX.gold) * 0.8; ctx.drawImage(vignette('#ffc23f'), 0, 0, W, H); ctx.globalAlpha = 1;
+    FX.gold *= Math.exp(-dt * 3.2);
+  }
   if (FX.red > 0.004) { // 미스·콤보 끊김: 가장자리가 붉게 번쩍
     ctx.globalAlpha = Math.min(1, FX.red); ctx.drawImage(vignette('#ff2850'), 0, 0, W, H); ctx.globalAlpha = 1;
     FX.red *= Math.exp(-dt * 6);

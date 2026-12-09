@@ -32,7 +32,7 @@
 | 모드 | 방법 |
 |---|---|
 | 카메라 | 화면 왼쪽 노트는 왼손, 오른쪽 노트는 오른손으로 바위✊·가위✌·보✋. 쉬움은 아무 손이나 인정 |
-| 키보드 | 왼손 A·S·D / 오른손 J·K·L (바위·가위·보), Space·Esc 일시정지 |
+| 키보드 | 왼손 A·S·D / 오른손 J·K·L (바위·가위·보), Space·Esc 일시정지. 메뉴: ←→ 곡, ↑↓ 난이도, Enter 시작, Esc 뒤로 |
 | 터치 | 화면 아래 버튼 6개 |
 
 노트가 판정 링에 닿는 순간 **동작을 바꾸면** 타이밍에 따라 PERFECT/GREAT/GOOD입니다. 미리 동작을 만들어 들고 있어도 인정됩니다(카메라 GREAT, 터치·키보드 GOOD).
@@ -66,6 +66,10 @@
 - **소리**: 저음 '쿵' + 동작별 음색(바위=탐, 가위=스틱, 보=클랩) + 콤보가 이어질수록 한 칸씩 올라가는 음을 겹칩니다.
 - **진동**: 지원하는 폰에서 타격마다 짧게, 콤보 고지에서 길게 울립니다.
 - **콤보 단계**: 10 → 25(FEVER) → 50(SUPER FEVER) → 100(MAX FEVER)마다 띠 배너, 햇살, 폭죽, 색종이, 폭발음이 나오고, 단계가 오르면 콤보 숫자 색·불티·레인 테두리가 달라집니다.
+- **PERFECT 연속**: 3연속부터 PERFECT 글자 아래에 ×N이 붙고, 10·25·50·100연속(이후 50마다)에 EXCELLENT/AMAZING/INCREDIBLE/UNSTOPPABLE 외침이 비스듬히 날아들며 화면 가장자리가 금빛으로 번쩍입니다. 10연속부터는 판정 링이 금색이 되고 불꽃이 솟습니다.
+- **점수**: 얻은 점수(+N)가 노트 자리에서 튀어나와 점수판으로 날아가고, 점수판이 튕깁니다. 점수 왼쪽에는 지금까지의 판정으로 매긴 실시간 등급이 표시되고, 오르면 RANK UP!
+- **곡 끝·결과**: ALL PERFECT/FULL COMBO/CLEAR 배너, 등급 도장이 찍히는 순간 쾅 소리·섬광·흔들림(S 이상은 폭죽), FULL COMBO·ALL PERFECT·NEW RECORD 배지, 점수 카운트업 틱.
+- **아나운서 음성**(선택): `assets/voice/manifest.json`에 적힌 mp3를 불러와 콤보 고지·PERFECT 연속·풀콤보·신기록에서 외칩니다. 파일이 없으면 음성 없이 동작합니다. 말하는 동안 음악을 살짝 낮춥니다.
 - **콤보 끊김**: 10콤보 이상이 끊기면 숫자가 깨져 떨어지고 화면 가장자리가 붉게 번쩍입니다.
 - 설정에서 "타격 진동"과 "화면 흔들림"을 끌 수 있고, 느린 기기에서는 입자 수가 자동으로 줄어듭니다.
 
@@ -103,7 +107,8 @@
 ## 에셋 출처
 
 - 이미지(배경, 손 아이콘, 마스코트, 자켓): VARCO로 생성
-- 음악 "Arcade Groove Adventure I·II", "Neon City Groove I·II", 환호 효과음: VARCO Sound로 생성(160kbps로 재인코딩)
+- 음악 "Arcade Groove Adventure I·II", "Neon City Groove I·II", 환호 효과음, 아나운서 음성: VARCO Sound로 생성(160kbps로 재인코딩)
 - 음악 "가위바위 워밍업", "네온 스텝", 타격·UI 효과음: 코드로 직접 합성
 - 손 인식: MediaPipe Hand Landmarker (Apache-2.0)
-- 글꼴: Jua, Black Han Sans, Russo One (SIL OFL 1.1, `assets/fonts/OFL.txt`)
+- 글꼴: Jua, Black Han Sans, Russo One (SIL OFL 1.1, `assets/fonts/OFL.txt`). Russo One은 예약 글꼴 이름이 있어 원본 TTF를 그대로 씁니다.
+- 라이선스 전체 목록과 주의점: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). VARCO 생성물의 상업적 이용은 생성에 쓴 VARCO 요금제를 따릅니다.

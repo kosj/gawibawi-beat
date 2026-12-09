@@ -6,14 +6,24 @@
 <title>Gawibawi Beat! — Rock Paper Scissors Rhythm Game</title>
 <meta name="claude:search" content="Gawibawi Beat! (가위바위비트) is a 2D rhythm game where a webcam recognizes rock, paper and scissors hand gestures and you match falling notes to the music. Pick a song and difficulty, then play with one or two hands, or with touch and keyboard. It has a neon arcade stage look; English by default with a Korean option; also called a gesture or motion-tracking rhythm game.">
 <meta name="description" content="A webcam rhythm game: hit the beat with rock, paper and scissors hand gestures.">
+<meta name="theme-color" content="#0b0720">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/img/icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/img/icon-192.png">
+<link rel="apple-touch-icon" href="assets/img/icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Gawibawi Beat! — Rock Paper Scissors Rhythm Game">
+<meta property="og:description" content="Hit the beat with rock, paper and scissors in front of your webcam.">
+<meta property="og:url" content="https://kosj.github.io/gawibawi-beat/">
+<meta property="og:image" content="https://kosj.github.io/gawibawi-beat/assets/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/fonts/jua.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="assets/fonts/black-han-sans.woff" as="font" type="font/woff" crossorigin>
-<link rel="preload" href="assets/fonts/russo-one.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="assets/fonts/RussoOne-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <style>
 /* 글꼴은 게임과 함께 배포한다(SIL OFL 1.1, assets/fonts/OFL.txt) — 외부 글꼴 서버가 막힌 곳에서도 같은 모습 */
 @font-face{font-family:"Jua";src:url(assets/fonts/jua.woff) format("woff");font-display:swap}
 @font-face{font-family:"Black Han Sans";src:url(assets/fonts/black-han-sans.woff) format("woff");font-display:swap}
-@font-face{font-family:"Russo One";src:url(assets/fonts/russo-one.woff) format("woff");font-display:swap}
+@font-face{font-family:"Russo One";src:url(assets/fonts/RussoOne-Regular.ttf) format("truetype");font-display:swap} /* 예약 이름(Russo)이 있어 원본 파일을 고치지 않고 그대로 쓴다 */
 /* 네온 아케이드 무대: 짙은 남색 바탕에 마젠타·시안·노랑 3색(=가위바위보 색) 포인트 */
 :root{
   --bg:#0b0720; --panel:rgba(22,12,52,.92); --line:rgba(255,255,255,.14);
@@ -21,6 +31,7 @@
   --disp:"Black Han Sans","Jua",sans-serif; --ui:"Jua","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --num:"Russo One","Black Han Sans",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--ui);overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 #stage{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -271,6 +282,25 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 #r-grid div{border-radius:14px;padding:8px 4px;background:rgba(255,255,255,.07)}
 #r-grid b{display:block;font-family:var(--num);font-weight:400;font-size:clamp(20px,4.6vmin,30px)}
 #r-grid span{font-size:12px;color:var(--c)}
+#r-banner.rainbow{background:linear-gradient(90deg,#ff5c7a,#ffd23f,#5dffa9,#35e0ff,#8b5cff,#ff5ccf,#ff5c7a);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:rbw 1.2s linear infinite}
+@keyframes rbw{to{background-position:200% 0}}
+#r-rank[data-rank="S+"]{background:linear-gradient(180deg,#fff,#ffe27a 30%,#ff78c8 60%,#35e0ff);-webkit-background-clip:text;background-clip:text}
+#r-rank[data-rank="B"],#r-rank[data-rank="C"],#r-rank[data-rank="D"]{background:linear-gradient(180deg,#fff,#b9d8ff 55%,#8b5cff);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 0 14px rgba(140,120,255,.6))}
+#r-badges{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;min-height:0}
+.badge{font-family:var(--num);font-size:clamp(14px,3.4vmin,20px);padding:5px 14px;border-radius:999px;letter-spacing:.04em;opacity:0;transform:scale(2.4) rotate(-8deg)}
+.badge.on{animation:badge .45s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes badge{to{opacity:1;transform:none}}
+.badge.fc{background:linear-gradient(90deg,#ffd23f,#ff8a3d);color:#2a0d5c;box-shadow:0 0 18px rgba(255,190,60,.8)}
+.badge.ap{background:linear-gradient(90deg,#ff5c7a,#ffd23f,#5dffa9,#35e0ff,#8b5cff);color:#1a0838;box-shadow:0 0 22px rgba(255,255,255,.7)}
+.badge.nr{background:#ff3fa4;color:#fff;box-shadow:0 0 18px rgba(255,63,164,.85)}
+.badge.nr.on{animation:badge .45s cubic-bezier(.2,1.6,.4,1) both,nrpulse .8s .45s ease-in-out infinite alternate}
+@keyframes nrpulse{to{box-shadow:0 0 30px rgba(255,63,164,1);transform:scale(1.06)}}
+#r-prev{color:#ff9bd0;min-height:0}
+#scr-result .panel.jolt{animation:jolt .38s cubic-bezier(.3,1.5,.5,1)}
+@keyframes jolt{0%{transform:scale(1.04) translate(0,6px)}30%{transform:translate(-5px,-3px)}55%{transform:translate(4px,2px)}80%{transform:translate(-2px,0)}100%{transform:none}}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8}
+#flash.on{animation:flash .45s ease-out}
+@keyframes flash{from{opacity:var(--a,.6)}to{opacity:0}}
 </style>
 <section class="screen" id="scr-result">
   <div class="panel">
@@ -278,6 +308,8 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
     <div class="tiny" id="r-song"></div>
     <div id="r-top"><div id="r-rank">A</div><img id="r-masc" src="assets/img/mascot_happy.png" alt=""></div>
     <div id="r-score">0</div>
+    <div id="r-badges"><span class="badge fc" id="r-fc" hidden>FULL COMBO</span><span class="badge ap" id="r-ap" hidden>ALL PERFECT</span><span class="badge nr" id="r-nr" hidden data-i18n="res.newrec">NEW RECORD</span></div>
+    <div class="tiny" id="r-prev"></div>
     <div id="r-grid">
       <div style="--c:#ffe27a"><b id="r-p">0</b><span>PERFECT</span></div>
       <div style="--c:#7dffb0"><b id="r-g">0</b><span>GREAT</span></div>
@@ -299,6 +331,8 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 #scr-settings .panel{width:100%;max-width:520px;text-align:left;max-height:92vh;overflow:auto}
 #scr-settings label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0 4px;font-size:16px}
 #scr-settings output{font-family:var(--num);color:var(--scissors)}
+#credits a{color:var(--paper)}
+#credits summary{color:var(--ink)}
 input[type=range]{width:100%;accent-color:var(--pink);height:28px}
 </style>
 <section class="screen" id="scr-settings">
@@ -325,11 +359,14 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
     <div class="tiny" data-i18n="set.delegateHelp">If your hand is never detected, switch the mode to “Compatible”.</div>
     <label><span data-i18n="set.vib">Hit vibration</span> <input type="checkbox" id="s-vib" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <label><span data-i18n="set.shake">Screen shake</span> <input type="checkbox" id="s-shake" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <label id="lbl-voice" hidden><span data-i18n="set.voice">Announcer voice</span> <input type="checkbox" id="s-voice" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <label><span data-i18n="set.fps">Show FPS</span> <input type="checkbox" id="s-fps" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <div class="tiny" data-i18n="set.vibHelp">Vibration only works on supported phones (e.g. Chrome on Android).</div>
     <label><span data-i18n="set.lang">Language</span>
       <select id="s-lang" style="font:inherit;padding:6px 10px;border-radius:10px;background:#1d1244;color:#fff;border:1px solid var(--line)"><option value="en">English</option><option value="ko">한국어</option></select>
     </label>
+    <details id="credits" style="margin-top:12px"><summary data-i18n="set.credits" style="cursor:pointer;font-size:16px">Credits &amp; Licenses</summary>
+      <div class="tiny" data-i18n-html="set.creditsBody" style="text-align:left;line-height:1.6;margin-top:6px"></div></details>
     <div class="tiny" id="set-msg" style="min-height:1.5em;color:var(--scissors)"></div>
     <div class="row" style="margin-top:8px">
       <button class="btn ghost" id="btn-calib-cam" data-i18n="set.calibCam">📷 Auto-calibrate Camera</button>
@@ -343,6 +380,7 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
 #toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);padding:12px 20px;border-radius:16px;background:rgba(10,6,30,.92);border:1px solid var(--line);font-size:16px;display:none;max-width:88vw;z-index:9;text-align:center;line-height:1.5}
 #toast.on{display:block;animation:scr .25s}
 </style>
+<div id="flash"></div>
 <div id="toast" role="status"></div>
 
 <!-- 낮은 화면(가로로 든 폰 등): 모든 화면이 한눈에 들어오게 줄이고, 곡 선택은 좌우 두 칸으로 -->

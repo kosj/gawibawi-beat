@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, 'dist')
 OUT = os.path.join(OUT_DIR, 'gawibawi-beat-itch.zip')
 
-INCLUDE = ['index.html', 'js', 'assets']
+INCLUDE = ['index.html', 'js', 'assets', 'THIRD_PARTY_NOTICES.md']
 SKIP_NAMES = {'.DS_Store', 'Thumbs.db', 'desktop.ini'}
 LIMITS = {'files': 1000, 'file_mb': 200, 'total_mb': 500, 'path': 240}
 

@@ -122,10 +122,11 @@ TIPS FOR TRACKING
 
 CREDITS
 · Images: generated with VARCO
-· Music "Arcade Groove Adventure I & II", "Neon City Groove I & II" and the crowd cheer: generated with VARCO Sound
+· Music "Arcade Groove Adventure I & II", "Neon City Groove I & II", the crowd cheer and announcer voice: generated with VARCO Sound
 · Music "Rock-Paper Warm-up", "Neon Step", hit and UI sounds: synthesized in code
 · Hand tracking: MediaPipe Hand Landmarker (Apache License 2.0)
 · Fonts: Jua, Black Han Sans, Russo One (SIL Open Font License 1.1)
+· Full license list: THIRD_PARTY_NOTICES.md (included in the download)
 
 ────────────────────
 

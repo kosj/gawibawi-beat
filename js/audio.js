@@ -26,7 +26,7 @@ export class AudioEngine {
   }
   setVolumes(m, s) {
     this.musicVol = m; this.sfxVol = s;
-    if (this.ctx) { this.music.gain.value = m; this.sfx.gain.value = s; }
+    if (this.ctx) { this.music.gain.cancelScheduledValues(0); this.music.gain.value = m; this.sfx.gain.value = s; }
   }
   async decode(arrayBuffer) {
     this.ensure();
@@ -137,6 +137,58 @@ export class AudioEngine {
     const root = 523.25 * 2 ** ((Math.max(0, level) % 6) / 12);
     [0, 4, 7, 12, 16, 19, 24].slice(0, 4 + Math.min(3, tier)).forEach((sm, i) => this.tone(root * 2 ** (sm / 12), 0.16, 'triangle', 0.18, 0.05 + i * 0.05));
     if (tier >= 3) this.playSample('cheer', 0.45);
+  }
+  // PERFECT 연속: 반짝이는 상승 글리산도 + 종소리, 단계가 오를수록 길고 높게
+  streak(level = 0) {
+    if (!this.ctx) return;
+    const root = 784 * 2 ** (Math.min(level, 4) * 2 / 12);
+    [0, 4, 7, 11, 12, 16, 19].slice(0, 4 + Math.min(3, level)).forEach((sm, i) => this.tone(root * 2 ** (sm / 12), 0.12, 'sine', 0.13, i * 0.028));
+    this.tone(root * 4, 0.6, 'sine', 0.06, 0.2); this.noise(0.5, 0.05, 9000, 0.05);
+  }
+  // 실시간 등급이 올랐을 때: 짧은 두 음 '띠링'
+  rankUp() { this.tone(1175, 0.09, 'square', 0.1); this.tone(1760, 0.2, 'triangle', 0.16, 0.07); }
+  // 결과 화면: 등급 도장이 쾅 찍히는 소리
+  stamp(big) {
+    if (!this.ctx) return;
+    this.tone(70, 0.5, 'sine', 0.75, 0, 30); this.noise(0.22, 0.35, 120); this.noise(0.08, 0.25, 2500);
+    if (big) { this.noise(1.4, 0.1, 6000, 0.05); this.tone(2093, 0.5, 'sine', 0.07, 0.08); }
+  }
+  // 점수 카운트업 틱(진행도 p에 따라 음이 오른다)
+  tick(p) { this.tone(900 + p * 900, 0.025, 'square', 0.05); }
+  newRecord() { [0, 5, 9, 12, 17].forEach((sm, i) => this.tone(880 * 2 ** (sm / 12), 0.12, 'triangle', 0.16, i * 0.06)); }
+  // 아나운서: 한 번에 한 마디만(우선순위가 높으면 끊고 말한다). 말하는 동안 음악을 살짝 낮춘다.
+  voice(name, vol = 1, prio = 1) {
+    const b = this.samples['v_' + name];
+    if (!b || !this.ctx) return false;
+    const now = this.ctx.currentTime;
+    if (now < (this.voiceEnd || 0) - 0.1 && prio <= (this.voicePrio || 0)) return false;
+    if (this.voiceSrc) { try { this.voiceSrc.stop(); } catch (e) {} }
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    g.gain.value = vol; s.buffer = b; s.connect(g); g.connect(this.sfx); s.start();
+    this.voiceSrc = s; this.voiceEnd = now + b.duration; this.voicePrio = prio;
+    const m = this.music.gain;
+    m.cancelScheduledValues(now); m.setValueAtTime(this.musicVol, now);
+    m.linearRampToValueAtTime(this.musicVol * 0.6, now + 0.05); m.setValueAtTime(this.musicVol * 0.6, now + b.duration);
+    m.linearRampToValueAtTime(this.musicVol, now + b.duration + 0.2);
+    return true;
+  }
+  // 곡 선택 화면 미리듣기: 페이드 인 → 12초 → 페이드 아웃 → 반복
+  preview(buffer, offset) {
+    this.ensure(); this.stopPreview(0.15);
+    const len = Math.min(12, buffer.duration - offset);
+    if (len < 2) return;
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain(), t = this.ctx.currentTime + 0.05;
+    s.buffer = buffer;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + 0.8);
+    g.gain.setValueAtTime(0.7, t + len - 1.2); g.gain.linearRampToValueAtTime(0.0001, t + len);
+    s.connect(g); g.connect(this.music); s.start(t, offset, len);
+    const pv = this.pv = { s, g, buffer, offset };
+    s.onended = () => { if (this.pv === pv) this.preview(buffer, offset); };
+  }
+  stopPreview(fade = 0.3) {
+    const pv = this.pv; if (!pv) return; this.pv = null;
+    const t = this.ctx.currentTime;
+    try { pv.g.gain.cancelScheduledValues(t); pv.g.gain.setValueAtTime(pv.g.gain.value, t); pv.g.gain.linearRampToValueAtTime(0.0001, t + fade); pv.s.stop(t + fade + 0.02); } catch (e) {}
   }
   fanfare(good) {
     const seq = good ? [0, 4, 7, 12, 16, 19, 24] : [0, 3, 7, 3, 0];
