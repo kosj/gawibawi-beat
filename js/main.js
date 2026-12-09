@@ -197,8 +197,11 @@ $('#file').addEventListener('change', async (e) => {
 });
 
 // ───────────────────────── 카메라
+// itch.io처럼 다른 페이지 안(iframe)에 끼워져 실행 중인가
+const IN_FRAME = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
 const CAM_HELP = {
-  embedded: '이 화면은 다른 페이지 안에 끼워진 <b>미리보기</b>라서 브라우저가 카메라를 막습니다. 그래서 권한 창도 뜨지 않습니다. 배포한 사이트 주소를 브라우저에서 직접 열면 카메라 모드가 동작합니다.',
+  embedded: '이 화면은 다른 페이지 안에 끼워져 있어서 브라우저가 카메라를 막습니다(권한 창도 뜨지 않습니다). <b>새 탭에서 열기</b>를 누르면 게임만 따로 열려 카메라를 쓸 수 있습니다.',
+  framedDenied: '카메라 권한을 거부했거나, 게임이 다른 페이지 안에 끼워져 있어 브라우저가 막은 것입니다. <b>새 탭에서 열기</b>로 게임만 따로 열어 보세요. 그래도 안 되면 주소창 왼쪽 사이트 설정에서 카메라를 "허용"으로 바꿔 주세요.',
   insecure: '카메라는 <b>https://</b> 주소(또는 localhost)에서만 켤 수 있습니다. 지금 주소는 ' + location.origin + ' 입니다.',
   unsupported: '이 브라우저에서는 카메라를 쓸 수 없습니다. 메신저·SNS 앱 안에서 열린 화면이라면 <b>Chrome이나 Safari로 열기</b>를 선택해 주세요.',
   NotAllowedError: '카메라 권한이 <b>차단</b>되어 있습니다. 권한 창이 뜨지 않았다면 예전에 차단했거나, 기기 설정에서 이 브라우저의 카메라가 꺼져 있는 것입니다. 주소창 왼쪽의 사이트 설정에서 카메라를 "허용"으로 바꾼 뒤 다시 시도하세요.',
@@ -217,8 +220,22 @@ function camStep(stage, failed) {
     $('#cam-msg').innerHTML = stage === 'camera' ? '브라우저가 카메라 사용을 물으면 <b>허용</b>을 눌러 주세요.' : stage === 'ready' ? '준비 완료!' : stage === 'check' ? '이 기기에서 손 인식이 되는지 확인하는 중…' : '처음 한 번만 내려받습니다. 잠시만요…';
     $('#cam-raw').textContent = '';
     $('#cam-actions').hidden = true;
+    showNewTab($('#cam-newtab'), false);
   }
 }
+// 새 탭에서 열기: 게임 페이지 주소를 그대로 새 탭으로 연다(iframe 밖에서는 카메라 권한을 물을 수 있다)
+function showNewTab(box, on) {
+  if (!box) return;
+  box.hidden = !on;
+  if (!on) return;
+  const url = location.href.split('#')[0];
+  box.querySelector('a').href = url;
+  box.querySelector('code').textContent = url;
+}
+$$('.newtab button').forEach((b) => b.addEventListener('click', async () => {
+  const url = b.parentElement.querySelector('code').textContent;
+  try { await navigator.clipboard.writeText(url); b.textContent = '복사됨'; } catch (e) { b.textContent = '길게 눌러 복사'; }
+}));
 let camBusy = false;
 async function initCamera() {
   if (tracker) return true;
@@ -232,7 +249,9 @@ async function initCamera() {
   } catch (e) {
     t.destroy();
     camStep(e.stage || 'camera', true);
-    $('#cam-msg').innerHTML = CAM_HELP[e.name] || CAM_HELP[e.stage] || '카메라를 시작하지 못했습니다.';
+    const framed = IN_FRAME && (e.name === 'embedded' || e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    $('#cam-msg').innerHTML = framed && e.name !== 'embedded' ? CAM_HELP.framedDenied : CAM_HELP[e.name] || CAM_HELP[e.stage] || '카메라를 시작하지 못했습니다.';
+    showNewTab($('#cam-newtab'), framed);
     $('#cam-raw').textContent = `(${e.stage || '?'} · ${e.name} · ${e.message})`;
     $('#cam-actions').hidden = false;
     camBusy = false;
@@ -1205,6 +1224,8 @@ function frame(ts) {
 }
 
 // ───────────────────────── 시작
+// 캔버스에 그리는 글꼴은 미리 불러 둔다(안 쓰인 글꼴은 브라우저가 내려받지 않는다)
+try { for (const f of ['20px "Jua"', '20px "Black Han Sans"', '20px "Russo One"']) document.fonts.load(f); } catch (e) {}
 resize();
 audio.musicVol = settings.music; audio.sfxVol = settings.sfx;
 initSongs().then(() => { if (Q.get('mode') === 'touch') toSelect('touch'); });
@@ -1212,8 +1233,13 @@ initSongs().then(() => { if (Q.get('mode') === 'touch') toSelect('touch'); });
   // 카메라를 쓸 수 없는 환경이면 첫 화면에서 바로 알려 준다
   const sup = cameraSupport();
   if (!sup.ok) {
-    const w = $('#title-warn'); w.hidden = false; w.innerHTML = '📷 ' + CAM_HELP[sup.reason];
+    const w = $('#title-warn'); w.hidden = false; w.querySelector('span').innerHTML = '📷 ' + CAM_HELP[sup.reason];
     $('#title-note').hidden = true;
+    showNewTab($('#title-newtab'), sup.reason === 'embedded');
   }
+}
+// iframe 안에서는 화면을 눌러야 키보드 입력이 게임으로 들어온다
+window.addEventListener('pointerdown', () => { try { window.focus(); } catch (e) {} }, { passive: true });
+{
 }
 requestAnimationFrame(frame);

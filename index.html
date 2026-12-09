@@ -6,9 +6,14 @@
 <title>가위바위비트!</title>
 <meta name="claude:search" content="가위바위비트는 웹캠으로 손동작(가위·바위·보)을 인식해 음악 박자에 맞춰 노트를 치는 2D 리듬 게임입니다. 곡과 난이도를 고른 뒤 양손 제스처나 터치·키보드로 떨어지는 노트를 맞춥니다. 네온 아케이드 무대 분위기이며, 모션 인식 리듬 게임, 제스처 리듬 액션으로도 부를 수 있습니다.">
 <meta name="description" content="웹캠 손동작으로 즐기는 가위바위보 리듬 게임">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Jua&family=Russo+One&display=swap" rel="stylesheet">
+<link rel="preload" href="assets/fonts/jua.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="assets/fonts/black-han-sans.woff" as="font" type="font/woff" crossorigin>
+<link rel="preload" href="assets/fonts/russo-one.woff" as="font" type="font/woff" crossorigin>
 <style>
+/* 글꼴은 게임과 함께 배포한다(SIL OFL 1.1, assets/fonts/OFL.txt) — 외부 글꼴 서버가 막힌 곳에서도 같은 모습 */
+@font-face{font-family:"Jua";src:url(assets/fonts/jua.woff) format("woff");font-display:swap}
+@font-face{font-family:"Black Han Sans";src:url(assets/fonts/black-han-sans.woff) format("woff");font-display:swap}
+@font-face{font-family:"Russo One";src:url(assets/fonts/russo-one.woff) format("woff");font-display:swap}
 /* 네온 아케이드 무대: 짙은 남색 바탕에 마젠타·시안·노랑 3색(=가위바위보 색) 포인트 */
 :root{
   --bg:#0b0720; --panel:rgba(22,12,52,.82); --line:rgba(255,255,255,.14);
@@ -46,12 +51,17 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 #scr-title .logo b{font-weight:400;display:inline-block}
 #scr-title .sub{font-size:clamp(15px,2.6vmin,22px);color:#ffe9f6;text-shadow:0 2px 8px #000}
 #scr-title .trio{display:flex;gap:clamp(8px,3vmin,26px);align-items:flex-end}
-#scr-title .trio img{width:clamp(56px,13vmin,110px);filter:drop-shadow(0 0 14px var(--c))}
+#scr-title .trio img{width:clamp(56px,13vmin,110px);filter:drop-shadow(0 0 14px var(--c));box-sizing:content-box;padding:18px;margin:-18px} /* 여백: 빛이 이미지 테두리에서 잘리지 않게 */
 #scr-title .trio img:nth-child(1){--c:var(--rock);animation:bob 1.2s -.1s ease-in-out infinite}
 #scr-title .trio img:nth-child(2){--c:var(--pink);width:clamp(84px,20vmin,170px);animation:bob .6s ease-in-out infinite}
 #scr-title .trio img:nth-child(3){--c:var(--scissors);animation:bob 1.2s -.5s ease-in-out infinite}
 #scr-title .trio img:nth-child(4){--c:var(--paper);animation:bob 1.2s -.9s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+.newtab{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:10px;text-align:center}
+.newtab[hidden]{display:none}
+.newtab a{text-decoration:none;display:inline-block}
+.newtab code{font-size:11px;word-break:break-all;color:#fff;user-select:text;-webkit-user-select:text}
+.newtab .btn.ghost{font-size:13px;padding:.4em 1em;min-height:32px}
 .notice{max-width:560px;padding:10px 14px;border-radius:14px;background:rgba(255,210,63,.16);border:1px solid rgba(255,210,63,.7);color:#ffe9a8;font-size:14px;line-height:1.5}
 </style>
 <section class="screen on" id="scr-title">
@@ -71,7 +81,7 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
     <button class="btn ghost" id="btn-settings">⚙ 설정·판정 보정</button>
   </div>
   <div class="tiny" id="title-note">카메라 영상은 기기 안에서만 처리되고 어디에도 전송되지 않습니다.</div>
-  <div class="notice" id="title-warn" hidden></div>
+  <div class="notice" id="title-warn" hidden><span></span><div class="newtab" id="title-newtab" hidden><a class="btn alt" target="_blank" rel="noopener">↗ 새 탭에서 열기</a><div class="tiny">열리지 않으면 이 주소를 복사해 브라우저에 붙여 넣으세요<br><code></code> <button class="btn ghost" type="button">주소 복사</button></div></div></div>
 </section>
 
 <!-- 카메라 준비(단계 표시·오류 안내) -->
@@ -109,6 +119,7 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
     </ol>
     <div id="cam-msg"></div>
     <div id="cam-raw"></div>
+    <div class="newtab" id="cam-newtab" hidden><a class="btn alt" target="_blank" rel="noopener">↗ 새 탭에서 열기</a><div class="tiny">열리지 않으면 이 주소를 복사해 브라우저에 붙여 넣으세요<br><code></code> <button class="btn ghost" type="button">주소 복사</button></div></div>
     <div class="row" id="cam-actions" style="margin-top:10px" hidden>
       <button class="btn ghost" id="btn-cam-retry">다시 시도</button>
       <button class="btn alt" id="btn-cam-touch">터치·키보드로 플레이</button>

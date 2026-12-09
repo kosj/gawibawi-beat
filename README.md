@@ -9,10 +9,11 @@
 
 - **GitHub Pages**: 저장소 Settings → Pages → Source "Deploy from a branch" → `main` / `/ (root)` → Save. 1~2분 뒤 `https://<아이디>.github.io/gawibawi-beat/` 로 열립니다.
 - **Cloudflare Pages**: Workers & Pages → Create → Pages → "Connect to Git" → 이 저장소 선택 → Framework preset "None", Build command 비움, Build output directory `/`.
+- **itch.io**: `python3 tools/build_itch.py` 로 `dist/gawibawi-beat-itch.zip` 을 만들어 올립니다(게임에 필요한 파일만 담고 itch 제한을 미리 검사). 페이지 설정·표지·스크린샷·설명 문구는 [`itch/PAGE.md`](itch/PAGE.md)에 있습니다.
 - **내 컴퓨터에서 확인**: `python3 -m http.server 8000` 후 `http://localhost:8000`.
   `index.html`을 더블클릭(file://)으로 열면 모듈과 카메라가 막혀 동작하지 않습니다.
 
-실행 중 외부에서 받아오는 것: 손 인식 라이브러리(MediaPipe, jsDelivr), 손 인식 모델(Google 저장소), 글꼴(Google Fonts).
+실행 중 외부에서 받아오는 것: 손 인식 라이브러리(MediaPipe, jsDelivr)와 손 인식 모델(Google 저장소). 글꼴은 `assets/fonts/`에 포함되어 있습니다.
 카메라 영상은 브라우저 안에서만 처리하고 어디에도 보내지 않습니다.
 
 ## 카메라가 안 켜질 때
@@ -95,3 +96,4 @@
 - 음악 "Arcade Groove Adventure I·II", "Neon City Groove I·II", 환호 효과음: VARCO Sound로 생성(160kbps로 재인코딩)
 - 음악 "가위바위 워밍업", "네온 스텝", 타격·UI 효과음: 코드로 직접 합성
 - 손 인식: MediaPipe Hand Landmarker (Apache-2.0)
+- 글꼴: Jua, Black Han Sans, Russo One (SIL OFL 1.1, `assets/fonts/OFL.txt`)
