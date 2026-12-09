@@ -1,4 +1,5 @@
 # itch.io 표지(630x500)와 배너(960x300)를 게임 에셋으로 합성한다.  사용법: python3 tools/itch_cover.py  (Pillow 필요)
+# 영어판(기본): cover_630x500.png, banner_960x300.png / 한국어판: *_ko.png
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import os
@@ -9,7 +10,12 @@ FONT_BOLD = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
 KR = 1  # ttc 안의 한국어 글꼴 번호(JP=0, KR=1, SC=2, TC=3, HK=4)
 
 
+GAME_FONT = G + 'assets/fonts/'
+
+
 def font(path, size):
+    if path.endswith('.woff'):  # 게임에 든 글꼴(영문 표기용)
+        return ImageFont.truetype(path, size)
     return ImageFont.truetype(path, size, index=KR)
 
 
@@ -47,9 +53,9 @@ def sprite(name, size):
     return s.resize((size, size), Image.LANCZOS)
 
 
-def title(base, text, cx, top, size, sub=None, sub_size=0):
+def title(base, text, cx, top, size, sub=None, sub_size=0, title_font=FONT_BLACK, sub_font=FONT_BOLD):
     d = ImageDraw.Draw(base)
-    f = font(FONT_BLACK, size)
+    f = font(title_font, size)
     l, t, r, b = d.textbbox((0, 0), text, font=f)
     w, h = r - l, b - t
     x, y = cx - w // 2 - l, top - t
@@ -80,13 +86,22 @@ def title(base, text, cx, top, size, sub=None, sub_size=0):
     base.alpha_composite(edge)
     base.alpha_composite(grad)
     if sub:
-        fs = font(FONT_BOLD, sub_size)
+        fs = font(sub_font, sub_size)
         l2, t2, r2, b2 = d.textbbox((0, 0), sub, font=fs)
         d.text((cx - (r2 - l2) // 2 - l2, top + h + sub_size // 2 - t2), sub, font=fs, fill=(255, 240, 250, 255),
                stroke_width=max(2, sub_size // 7), stroke_fill=(30, 10, 70, 255))
 
 
-def make_cover():
+LANG = {
+    # Jua에는 '·', '—' 글자가 없어 쉼표·마침표만 쓴다
+    'en': dict(name='Gawibawi Beat!', cover_sub='Rock, Paper, Scissors Rhythm Game', banner_sub='Hit the beat with your hands on webcam',
+               tf=GAME_FONT + 'black-han-sans.woff', sf=GAME_FONT + 'jua.woff', cover_size=64, banner_size=74, suffix=''),
+    'ko': dict(name='가위바위비트!', cover_sub='웹캠 손동작 리듬 게임', banner_sub='손동작으로 박자를 잡는 웹캠 리듬 게임',
+               tf=FONT_BLACK, sf=FONT_BOLD, cover_size=88, banner_size=96, suffix='_ko'),
+}
+
+
+def make_cover(L):
     W, H = 630, 500
     bg = cover_crop(Image.open(G + 'assets/img/bg_stage.jpg').convert('RGB'), W, H, 0.55).convert('RGBA')
     dim = Image.new('RGBA', (W, H), (12, 6, 34, 70))
@@ -95,7 +110,7 @@ def make_cover():
     spot = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(spot).ellipse((W * 0.18, H * 0.42, W * 0.82, H * 1.05), fill=(255, 90, 200, 70))
     bg.alpha_composite(spot.filter(ImageFilter.GaussianBlur(40)))
-    title(bg, '가위바위비트!', W // 2, 26, 88, '웹캠 손동작 리듬 게임', 26)
+    title(bg, L['name'], W // 2, 30, L['cover_size'], L['cover_sub'], 26, L['tf'], L['sf'])
     m = sprite('mascot_happy', 230)
     glow_paste(bg, m, (W // 2 - 115, 250), (255, 63, 164, 255), 18)
     for name, (x, y), col, sz in (
@@ -104,22 +119,23 @@ def make_cover():
         ('hand_paper', (W - 140, 168), (53, 224, 255, 255), 104),
     ):
         glow_paste(bg, sprite(name, sz), (x, y), col, 12)
-    bg.convert('RGB').save(OUT + 'cover_630x500.png', optimize=True)
+    bg.convert('RGB').save(OUT + 'cover_630x500%s.png' % L['suffix'], optimize=True)
 
 
-def make_banner():
+def make_banner(L):
     W, H = 960, 300
     bg = cover_crop(Image.open(G + 'assets/img/bg_stage.jpg').convert('RGB'), W, H, 0.45).convert('RGBA')
     bg.alpha_composite(Image.new('RGBA', (W, H), (12, 6, 34, 90)))
-    title(bg, '가위바위비트!', W // 2, 40, 96, '손동작으로 박자를 잡는 웹캠 리듬 게임', 26)
+    title(bg, L['name'], W // 2, 44, L['banner_size'], L['banner_sub'], 26, L['tf'], L['sf'])
     for name, (x, y), col in (
         ('hand_rock', (40, 90), (255, 92, 122, 255)),
         ('hand_scissors', (W - 170, 70), (255, 210, 63, 255)),
     ):
         glow_paste(bg, sprite(name, 130), (x, y), col, 12)
-    bg.convert('RGB').save(OUT + 'banner_960x300.png', optimize=True)
+    bg.convert('RGB').save(OUT + 'banner_960x300%s.png' % L['suffix'], optimize=True)
 
 
-make_cover()
-make_banner()
+for L in LANG.values():
+    make_cover(L)
+    make_banner(L)
 print('ok')

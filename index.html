@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>가위바위비트!</title>
-<meta name="claude:search" content="가위바위비트는 웹캠으로 손동작(가위·바위·보)을 인식해 음악 박자에 맞춰 노트를 치는 2D 리듬 게임입니다. 곡과 난이도를 고른 뒤 양손 제스처나 터치·키보드로 떨어지는 노트를 맞춥니다. 네온 아케이드 무대 분위기이며, 모션 인식 리듬 게임, 제스처 리듬 액션으로도 부를 수 있습니다.">
-<meta name="description" content="웹캠 손동작으로 즐기는 가위바위보 리듬 게임">
+<title>Gawibawi Beat! — Rock Paper Scissors Rhythm Game</title>
+<meta name="claude:search" content="Gawibawi Beat! (가위바위비트) is a 2D rhythm game where a webcam recognizes rock, paper and scissors hand gestures and you match falling notes to the music. Pick a song and difficulty, then play with one or two hands, or with touch and keyboard. It has a neon arcade stage look; English by default with a Korean option; also called a gesture or motion-tracking rhythm game.">
+<meta name="description" content="A webcam rhythm game: hit the beat with rock, paper and scissors hand gestures.">
 <link rel="preload" href="assets/fonts/jua.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="assets/fonts/black-han-sans.woff" as="font" type="font/woff" crossorigin>
 <link rel="preload" href="assets/fonts/russo-one.woff" as="font" type="font/woff" crossorigin>
@@ -57,6 +57,11 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 #scr-title .trio img:nth-child(3){--c:var(--scissors);animation:bob 1.2s -.5s ease-in-out infinite}
 #scr-title .trio img:nth-child(4){--c:var(--paper);animation:bob 1.2s -.9s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+#langsw{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px;display:flex;border-radius:999px;background:rgba(10,6,30,.6);box-shadow:inset 0 0 0 1px var(--line);padding:3px}
+#langsw button{padding:6px 12px;border-radius:999px;font-size:14px;color:var(--dim);min-height:34px}
+#langsw button.sel{background:linear-gradient(135deg,var(--pink),var(--violet));color:#fff}
+#scr-title .logo b{white-space:nowrap}
+html[lang=en] #scr-title .logo{font-size:clamp(40px,10.5vmin,108px);text-align:center}
 .newtab{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:10px;text-align:center}
 .newtab[hidden]{display:none}
 .newtab a{text-decoration:none;display:inline-block}
@@ -65,23 +70,24 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 .notice{max-width:560px;padding:10px 14px;border-radius:14px;background:rgba(255,210,63,.16);border:1px solid rgba(255,210,63,.7);color:#ffe9a8;font-size:14px;line-height:1.5}
 </style>
 <section class="screen on" id="scr-title">
-  <h1 class="logo">가위바위<b>비트!</b></h1>
-  <div class="sub">손동작으로 박자를 잡는 웹캠 리듬 게임</div>
+  <div id="langsw" role="group" aria-label="Language"><button data-lang="en">EN</button><button data-lang="ko">한국어</button></div>
+  <h1 class="logo" data-i18n-html="logo">Gawibawi <b>Beat!</b></h1>
+  <div class="sub" data-i18n="title.sub">Webcam rhythm game — hit the beat with rock, paper, scissors</div>
   <div class="trio">
-    <img src="assets/img/hand_rock.png" alt="바위">
-    <img src="assets/img/mascot_idle.png" alt="마스코트">
-    <img src="assets/img/hand_scissors.png" alt="가위">
-    <img src="assets/img/hand_paper.png" alt="보">
+    <img src="assets/img/hand_rock.png" alt="Rock" data-i18n-alt="alt.rock">
+    <img src="assets/img/mascot_idle.png" alt="Mascot" data-i18n-alt="alt.mascot">
+    <img src="assets/img/hand_scissors.png" alt="Scissors" data-i18n-alt="alt.scissors">
+    <img src="assets/img/hand_paper.png" alt="Paper" data-i18n-alt="alt.paper">
   </div>
   <div class="row">
-    <button class="btn" id="btn-cam">📷 카메라로 플레이</button>
-    <button class="btn alt" id="btn-touch">👆 터치·키보드로 플레이</button>
+    <button class="btn" id="btn-cam" data-i18n="title.cam">📷 Play with Camera</button>
+    <button class="btn alt" id="btn-touch" data-i18n="title.touch">👆 Play with Touch / Keys</button>
   </div>
   <div class="row">
-    <button class="btn ghost" id="btn-settings">⚙ 설정·판정 보정</button>
+    <button class="btn ghost" id="btn-settings" data-i18n="title.settings">⚙ Settings &amp; Calibration</button>
   </div>
-  <div class="tiny" id="title-note">카메라 영상은 기기 안에서만 처리되고 어디에도 전송되지 않습니다.</div>
-  <div class="notice" id="title-warn" hidden><span></span><div class="newtab" id="title-newtab" hidden><a class="btn alt" target="_blank" rel="noopener">↗ 새 탭에서 열기</a><div class="tiny">열리지 않으면 이 주소를 복사해 브라우저에 붙여 넣으세요<br><code></code> <button class="btn ghost" type="button">주소 복사</button></div></div></div>
+  <div class="tiny" id="title-note" data-i18n="title.note">Camera video is processed on your device and never sent anywhere.</div>
+  <div class="notice" id="title-warn" hidden><span></span><div class="newtab" id="title-newtab" hidden><a class="btn alt" target="_blank" rel="noopener" data-i18n="newtab.open">↗ Open in New Tab</a><div class="tiny"><span data-i18n="newtab.hint">If it doesn’t open, copy this address into your browser</span><br><code></code> <button class="btn ghost" type="button" data-i18n="newtab.copy">Copy address</button></div></div></div>
 </section>
 
 <!-- 카메라 준비(단계 표시·오류 안내) -->
@@ -110,19 +116,19 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 </style>
 <section class="screen" id="scr-camsetup">
   <div class="panel">
-    <h3>카메라 준비</h3>
+    <h3 data-i18n="cam.title">Camera Setup</h3>
     <ol id="cam-steps">
-      <li data-st="camera">카메라 권한 받고 켜기</li>
-      <li data-st="library">손 인식 프로그램 내려받기</li>
-      <li data-st="model">손 인식 모델 내려받기 (약 8MB)</li>
-      <li data-st="check">이 기기에서 인식되는지 확인</li>
+      <li data-st="camera" data-i18n="cam.step.camera">Get camera permission</li>
+      <li data-st="library" data-i18n="cam.step.library">Download hand tracking library</li>
+      <li data-st="model" data-i18n="cam.step.model">Download hand tracking model (~8 MB)</li>
+      <li data-st="check" data-i18n="cam.step.check">Check tracking on this device</li>
     </ol>
     <div id="cam-msg"></div>
     <div id="cam-raw"></div>
-    <div class="newtab" id="cam-newtab" hidden><a class="btn alt" target="_blank" rel="noopener">↗ 새 탭에서 열기</a><div class="tiny">열리지 않으면 이 주소를 복사해 브라우저에 붙여 넣으세요<br><code></code> <button class="btn ghost" type="button">주소 복사</button></div></div>
+    <div class="newtab" id="cam-newtab" hidden><a class="btn alt" target="_blank" rel="noopener" data-i18n="newtab.open">↗ Open in New Tab</a><div class="tiny"><span data-i18n="newtab.hint">If it doesn’t open, copy this address into your browser</span><br><code></code> <button class="btn ghost" type="button" data-i18n="newtab.copy">Copy address</button></div></div>
     <div class="row" id="cam-actions" style="margin-top:10px" hidden>
-      <button class="btn ghost" id="btn-cam-retry">다시 시도</button>
-      <button class="btn alt" id="btn-cam-touch">터치·키보드로 플레이</button>
+      <button class="btn ghost" id="btn-cam-retry" data-i18n="cam.retry">Try Again</button>
+      <button class="btn alt" id="btn-cam-touch" data-i18n="title.touch">👆 Play with Touch / Keys</button>
     </div>
   </div>
 </section>
@@ -154,19 +160,19 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 #hands button.sel{border-color:var(--paper);background:rgba(53,224,255,.18);box-shadow:0 0 16px rgba(53,224,255,.4)}
 </style>
 <section class="screen" id="scr-select">
-  <h2>곡 선택</h2>
+  <h2 data-i18n="select.title">Select a Song</h2>
   <div id="songs"></div>
   <div class="panel" id="detail">
     <div><div class="name" id="d-name"></div><div class="tiny" id="d-meta"></div></div>
     <div id="diffs"></div>
-    <div id="hands" role="group" aria-label="연주 방식">
-      <button data-h="1">🖐 한 손<i>폰을 들고</i></button>
-      <button data-h="2">🙌 양손<i>세워 두고</i></button>
+    <div id="hands" role="group" aria-label="Play style" data-i18n-aria="hands.aria">
+      <button data-h="1" data-i18n-html="hands.one">🖐 One Hand<i>holding phone</i></button>
+      <button data-h="2" data-i18n-html="hands.two">🙌 Two Hands<i>device propped up</i></button>
     </div>
     <div id="best"></div>
     <div class="row">
-      <button class="btn ghost" id="btn-back-title">← 처음으로</button>
-      <button class="btn" id="btn-go">시작!</button>
+      <button class="btn ghost" id="btn-back-title" data-i18n="select.back">← Title</button>
+      <button class="btn" id="btn-go" data-i18n="select.go">Start!</button>
     </div>
   </div>
   <input type="file" id="file" accept="audio/*" hidden>
@@ -193,18 +199,18 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 </style>
 <section class="screen" id="scr-ready">
   <div class="panel">
-    <h3 id="ready-title">동작 확인</h3>
+    <h3 id="ready-title">Check Your Moves</h3>
     <div class="tiny" id="ready-tip"></div>
     <div id="checks">
-      <div class="chk" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt=""><span>바위</span><kbd>A · J</kbd></div>
-      <div class="chk" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt=""><span>가위</span><kbd>S · K</kbd></div>
-      <div class="chk" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt=""><span>보</span><kbd>D · L</kbd></div>
+      <div class="chk" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt=""><span data-i18n="g.R">Rock</span><kbd>A · J</kbd></div>
+      <div class="chk" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt=""><span data-i18n="g.S">Scissors</span><kbd>S · K</kbd></div>
+      <div class="chk" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt=""><span data-i18n="g.P">Paper</span><kbd>D · L</kbd></div>
     </div>
     <div class="tiny" id="ready-status" style="color:#fff;min-height:1.5em"></div>
     <div id="ready-bar"><i></i></div>
     <div class="row">
-      <button class="btn ghost" id="btn-ready-back">← 곡 선택</button>
-      <button class="btn" id="btn-ready-go">바로 시작</button>
+      <button class="btn ghost" id="btn-ready-back" data-i18n="ready.back">← Songs</button>
+      <button class="btn" id="btn-ready-go" data-i18n="ready.go">Start Now</button>
     </div>
   </div>
 </section>
@@ -224,17 +230,17 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 @media (hover:none){.key kbd{display:none}}
 </style>
 <div id="hud">
-  <button id="btn-pause" aria-label="일시정지">❚❚</button>
+  <button id="btn-pause" aria-label="Pause" data-i18n-aria="pause.aria">❚❚</button>
   <div id="pad">
     <div class="side" data-lane="0">
-      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="바위"><kbd>A</kbd></button>
-      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="가위"><kbd>S</kbd></button>
-      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="보"><kbd>D</kbd></button>
+      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="Rock" data-i18n-alt="alt.rock"><kbd>A</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>S</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="Paper" data-i18n-alt="alt.paper"><kbd>D</kbd></button>
     </div>
     <div class="side" data-lane="1">
-      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="바위"><kbd>J</kbd></button>
-      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="가위"><kbd>K</kbd></button>
-      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="보"><kbd>L</kbd></button>
+      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="Rock" data-i18n-alt="alt.rock"><kbd>J</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>K</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="Paper" data-i18n-alt="alt.paper"><kbd>L</kbd></button>
     </div>
   </div>
 </div>
@@ -242,11 +248,11 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 <!-- 일시정지 -->
 <section class="screen" id="scr-pause" style="background:rgba(6,3,20,.72)">
   <div class="panel" style="min-width:min(88vw,360px)">
-    <h3 style="font-family:var(--disp);font-weight:400;font-size:34px;margin:0 0 14px">일시정지</h3>
+    <h3 style="font-family:var(--disp);font-weight:400;font-size:34px;margin:0 0 14px" data-i18n="pause.title">Paused</h3>
     <div class="row" style="flex-direction:column">
-      <button class="btn" id="btn-resume">계속하기</button>
-      <button class="btn ghost" id="btn-retry">처음부터 다시</button>
-      <button class="btn ghost" id="btn-quit">곡 선택으로</button>
+      <button class="btn" id="btn-resume" data-i18n="pause.resume">Resume</button>
+      <button class="btn ghost" id="btn-retry" data-i18n="pause.retry">Restart</button>
+      <button class="btn ghost" id="btn-quit" data-i18n="pause.quit">Back to Songs</button>
     </div>
   </div>
 </section>
@@ -280,9 +286,9 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
     </div>
     <div class="tiny" id="r-extra"></div>
     <div class="row">
-      <button class="btn ghost" id="btn-apply-offset" hidden>판정 보정 적용</button>
-      <button class="btn ghost" id="btn-r-retry">다시 하기</button>
-      <button class="btn" id="btn-r-next">곡 선택</button>
+      <button class="btn ghost" id="btn-apply-offset" hidden data-i18n="res.apply">Apply Timing Fix</button>
+      <button class="btn ghost" id="btn-r-retry" data-i18n="res.retry">Play Again</button>
+      <button class="btn" id="btn-r-next" data-i18n="res.next">Songs</button>
     </div>
   </div>
 </section>
@@ -297,34 +303,37 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
 </style>
 <section class="screen" id="scr-settings">
   <div class="panel">
-    <h3 style="font-family:var(--disp);font-weight:400;font-size:30px;margin:0 0 4px;text-align:center">설정</h3>
-    <label>카메라 판정 보정 <output id="o-offcam"></output></label>
+    <h3 style="font-family:var(--disp);font-weight:400;font-size:30px;margin:0 0 4px;text-align:center" data-i18n="set.title">Settings</h3>
+    <label><span data-i18n="set.offcam">Camera timing offset</span> <output id="o-offcam"></output></label>
     <input type="range" id="s-offcam" min="-100" max="300" step="5">
-    <label>터치·키보드 판정 보정 <output id="o-offkey"></output></label>
+    <label><span data-i18n="set.offkey">Touch / key timing offset</span> <output id="o-offkey"></output></label>
     <input type="range" id="s-offkey" min="-100" max="200" step="5">
-    <div class="tiny">판정이 계속 "느림"으로 나오면 값을 올리고, "빠름"이면 내리세요. 자동 보정은 메트로놈에 맞춰 12번 동작하면 값을 알아서 맞춥니다.</div>
-    <label>노트 속도 <output id="o-speed"></output></label>
+    <div class="tiny" data-i18n="set.offHelp">If you keep getting “Late”, raise the value; if “Early”, lower it.</div>
+    <label><span data-i18n="set.speed">Note speed</span> <output id="o-speed"></output></label>
     <input type="range" id="s-speed" min="0.7" max="1.6" step="0.1">
-    <label>음악 음량 <output id="o-music"></output></label>
+    <label><span data-i18n="set.music">Music volume</span> <output id="o-music"></output></label>
     <input type="range" id="s-music" min="0" max="1" step="0.05">
-    <label>효과음 음량 <output id="o-sfx"></output></label>
+    <label><span data-i18n="set.sfx">Sound effects volume</span> <output id="o-sfx"></output></label>
     <input type="range" id="s-sfx" min="0" max="1" step="0.05">
-    <label>카메라 영상 밝기 <output id="o-cam"></output></label>
+    <label><span data-i18n="set.cam">Camera brightness</span> <output id="o-cam"></output></label>
     <input type="range" id="s-cam" min="0" max="1" step="0.05">
-    <label>손 인식 처리 방식
+    <label><span data-i18n="set.delegate">Hand tracking mode</span>
       <select id="s-delegate" style="font:inherit;padding:6px 10px;border-radius:10px;background:#1d1244;color:#fff;border:1px solid var(--line)">
-        <option value="auto">자동 (빠름)</option><option value="CPU">호환 (느리지만 안정적)</option>
+        <option value="auto" data-i18n="set.delegate.auto">Auto (fast)</option><option value="CPU" data-i18n="set.delegate.cpu">Compatible (slower, stable)</option>
       </select>
     </label>
-    <div class="tiny">손이 전혀 안 잡히면 처리 방식을 "호환"으로 바꿔 보세요.</div>
-    <label>타격 진동 <input type="checkbox" id="s-vib" style="width:22px;height:22px;accent-color:var(--pink)"></label>
-    <label>화면 흔들림 <input type="checkbox" id="s-shake" style="width:22px;height:22px;accent-color:var(--pink)"></label>
-    <div class="tiny">진동은 지원하는 폰(안드로이드 Chrome 등)에서만 동작합니다.</div>
+    <div class="tiny" data-i18n="set.delegateHelp">If your hand is never detected, switch the mode to “Compatible”.</div>
+    <label><span data-i18n="set.vib">Hit vibration</span> <input type="checkbox" id="s-vib" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <label><span data-i18n="set.shake">Screen shake</span> <input type="checkbox" id="s-shake" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <div class="tiny" data-i18n="set.vibHelp">Vibration only works on supported phones (e.g. Chrome on Android).</div>
+    <label><span data-i18n="set.lang">Language</span>
+      <select id="s-lang" style="font:inherit;padding:6px 10px;border-radius:10px;background:#1d1244;color:#fff;border:1px solid var(--line)"><option value="en">English</option><option value="ko">한국어</option></select>
+    </label>
     <div class="tiny" id="set-msg" style="min-height:1.5em;color:var(--scissors)"></div>
     <div class="row" style="margin-top:8px">
-      <button class="btn ghost" id="btn-calib-cam">📷 카메라 자동 보정</button>
-      <button class="btn ghost" id="btn-calib-key">👆 터치 자동 보정</button>
-      <button class="btn" id="btn-set-close">닫기</button>
+      <button class="btn ghost" id="btn-calib-cam" data-i18n="set.calibCam">📷 Auto-calibrate Camera</button>
+      <button class="btn ghost" id="btn-calib-key" data-i18n="set.calibKey">👆 Auto-calibrate Touch</button>
+      <button class="btn" id="btn-set-close" data-i18n="set.close">Close</button>
     </div>
   </div>
 </section>

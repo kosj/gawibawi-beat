@@ -4,6 +4,7 @@ import { analyze, toMono } from './analyzer.js';
 import { buildChart, DIFFS, GESTURES, SCORE, rankOf, PRECISE_INPUT_SCALE } from './chart.js';
 import { HandTracker, LaneInput, HAND_LINKS, cameraSupport } from './gesture.js';
 import { AudioEngine } from './audio.js';
+import { t as tr, loc, both, getLang, setLang, applyDom } from './i18n.js'; // tr: 번역(지역 변수 t와 겹치지 않게)
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -113,7 +114,7 @@ async function initSongs() {
       .then((r) => r.ok && !(r.headers.get('content-type') || '').includes('text/html')).catch(() => false);
     if (there) S.songs.push({ ...s, charts: {} });
   }
-  S.songs.push({ id: 'custom', title: '내 음악 불러오기', artist: '음악 파일을 고르면 채보를 자동으로 만듭니다', jacket: 'assets/img/jk_custom.jpg', custom: true, charts: {} });
+  S.songs.push({ id: 'custom', title: both('song.custom.title'), artist: both('song.custom.artist'), jacket: 'assets/img/jk_custom.jpg', custom: true, charts: {} });
   renderSongs();
 }
 function renderSongs() {
@@ -122,7 +123,7 @@ function renderSongs() {
     const b = document.createElement('button');
     b.className = 'song' + (i === S.songIdx ? ' sel' : '');
     b.innerHTML = `<img src="${s.jacket}" alt=""><div class="t"></div><div class="a"></div>`;
-    b.querySelector('.t').textContent = s.title; b.querySelector('.a').textContent = s.artist;
+    b.querySelector('.t').textContent = loc(s.title); b.querySelector('.a').textContent = loc(s.artist);
     b.onclick = () => { audio.ensure(); audio.ui(); selectSong(i); };
     box.appendChild(b);
   });
@@ -135,38 +136,38 @@ async function selectSong(i) {
   const s = S.songs[i];
   renderDetail();
   if (s.custom && !s.fileData) { $('#file').click(); return; }
-  if (!s.stats) { try { await ensureSong(s); } catch (e) { toast('곡을 불러오지 못했습니다: ' + e.message); } renderDetail(); }
+  if (!s.stats) { try { await ensureSong(s); } catch (e) { toast(tr('toast.loadFail', { msg: e.message })); } renderDetail(); }
 }
 function renderDetail() {
   const s = S.songs[S.songIdx]; if (!s) return;
   S.one = isOneHand();
-  $('#d-name').textContent = s.title;
+  $('#d-name').textContent = loc(s.title);
   const an = s.analysis;
-  $('#d-meta').textContent = an ? `${s.artist} · ${Math.round(an.bpm)} BPM · ${fmtTime(an.duration)}` : s.artist;
+  $('#d-meta').textContent = an ? `${loc(s.artist)} · ${Math.round(an.bpm)} BPM · ${fmtTime(an.duration)}` : loc(s.artist);
   const box = $('#diffs'); box.innerHTML = '';
   for (const k of ['easy', 'normal', 'hard']) {
     const D = DIFFS[k], st = (S.one ? s.stats1 : s.stats) && (S.one ? s.stats1 : s.stats)[k];
     const b = document.createElement('button');
     b.className = 'diff' + (k === S.diff ? ' sel' : ''); b.style.setProperty('--c', D.color);
-    b.innerHTML = `<b>${D.label}</b><span class="lv">Lv.${st ? st.level : '?'}</span><i>${D.ko}${st ? ` · 노트 ${st.notes}` : ''}</i>`;
+    b.innerHTML = `<b>${D.label}</b><span class="lv">Lv.${st ? st.level : '?'}</span><i>${[tr('diff.' + k), st ? tr('diff.notes', { n: st.notes }) : ''].filter(Boolean).join(' · ')}</i>`;
     b.onclick = () => { S.diff = k; audio.ensure(); audio.ui(); renderDetail(); };
     box.appendChild(b);
   }
   $$('#hands button').forEach((b) => b.classList.toggle('sel', (b.dataset.h === '1') === S.one));
   const rec = best[s.id + ':' + S.diff + (S.one ? ':1' : '')];
-  $('#best').textContent = rec ? `최고 기록  ${rec.score.toLocaleString()}점 · ${rec.rank} · 최대 ${rec.combo}콤보` : (s.custom && !s.fileData ? '카드를 눌러 음악 파일을 고르세요' : '아직 기록이 없습니다');
+  $('#best').textContent = rec ? tr('best.rec', { score: rec.score.toLocaleString(), rank: rec.rank, combo: rec.combo }) : tr(s.custom && !s.fileData ? 'best.pick' : 'best.none');
   $('#btn-go').disabled = !!(s.custom && !s.fileData);
 }
 const fmtTime = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 async function ensureSong(s) {
   if (!s.buffer) {
-    toast('곡을 불러오는 중…', 0);
+    toast(tr('toast.loading'), 0);
     const ab = s.fileData || await (await fetch(s.file)).arrayBuffer();
     s.buffer = await audio.decode(ab.slice(0));
   }
   if (!s.analysis) {
-    toast('박자를 분석하는 중…', 0); await nextFrame();
+    toast(tr('toast.analyzing'), 0); await nextFrame();
     s.analysis = analyze(toMono(s.buffer), s.buffer.sampleRate, { bpmHint: s.bpmHint });
   }
   if (!s.charts.easy) buildCharts(s);
@@ -185,13 +186,13 @@ $('#file').addEventListener('change', async (e) => {
   const f = e.target.files[0]; if (!f) return;
   const s = S.songs.find((x) => x.custom);
   s.fileData = await f.arrayBuffer();
-  s.title = f.name.replace(/\.[^.]+$/, ''); s.artist = '내 음악 · 자동 생성 채보';
+  s.title = f.name.replace(/\.[^.]+$/, ''); s.artist = both('song.custom.mine');
   s.id = 'custom:' + f.name; s.buffer = null; s.analysis = null; s.charts = {}; s.charts1 = {}; s.stats = null; s.stats1 = null;
   renderSongs();
   try {
     await ensureSong(s);
-    if (s.charts.easy.notes.length < 8) toast('박자를 찾기 어려운 곡입니다. 비트가 뚜렷한 곡을 권합니다.', 4000);
-  } catch (err) { s.fileData = null; toast('이 파일은 재생할 수 없습니다.'); }
+    if (s.charts.easy.notes.length < 8) toast(tr('toast.weakBeat'), 4000);
+  } catch (err) { s.fileData = null; toast(tr('toast.badFile')); }
   renderSongs();
   e.target.value = '';
 });
@@ -199,17 +200,7 @@ $('#file').addEventListener('change', async (e) => {
 // ───────────────────────── 카메라
 // itch.io처럼 다른 페이지 안(iframe)에 끼워져 실행 중인가
 const IN_FRAME = (() => { try { return window.top !== window.self; } catch (e) { return true; } })();
-const CAM_HELP = {
-  embedded: '이 화면은 다른 페이지 안에 끼워져 있어서 브라우저가 카메라를 막습니다(권한 창도 뜨지 않습니다). <b>새 탭에서 열기</b>를 누르면 게임만 따로 열려 카메라를 쓸 수 있습니다.',
-  framedDenied: '카메라 권한을 거부했거나, 게임이 다른 페이지 안에 끼워져 있어 브라우저가 막은 것입니다. <b>새 탭에서 열기</b>로 게임만 따로 열어 보세요. 그래도 안 되면 주소창 왼쪽 사이트 설정에서 카메라를 "허용"으로 바꿔 주세요.',
-  insecure: '카메라는 <b>https://</b> 주소(또는 localhost)에서만 켤 수 있습니다. 지금 주소는 ' + location.origin + ' 입니다.',
-  unsupported: '이 브라우저에서는 카메라를 쓸 수 없습니다. 메신저·SNS 앱 안에서 열린 화면이라면 <b>Chrome이나 Safari로 열기</b>를 선택해 주세요.',
-  NotAllowedError: '카메라 권한이 <b>차단</b>되어 있습니다. 권한 창이 뜨지 않았다면 예전에 차단했거나, 기기 설정에서 이 브라우저의 카메라가 꺼져 있는 것입니다. 주소창 왼쪽의 사이트 설정에서 카메라를 "허용"으로 바꾼 뒤 다시 시도하세요.',
-  NotFoundError: '연결된 카메라를 찾지 못했습니다. 카메라가 달린 기기인지, 외장 카메라가 꽂혀 있는지 확인하세요.',
-  NotReadableError: '카메라가 켜지지 않습니다. 화상회의 같은 <b>다른 앱이 카메라를 쓰는 중</b>인지 확인하세요.',
-  library: '손 인식 프로그램을 내려받지 못했습니다(cdn.jsdelivr.net). 인터넷 연결이나 광고 차단 확장 프로그램을 확인하세요.',
-  model: '손 인식 모델을 내려받거나 시작하지 못했습니다(storage.googleapis.com). 인터넷 연결을 확인하고 다시 시도하세요.',
-};
+const camHelp = (k) => tr('cam.help.' + k, { origin: location.origin });
 function camStep(stage, failed) {
   const order = ['camera', 'library', 'model', 'check', 'ready'], k = order.indexOf(stage);
   $$('#cam-steps li').forEach((li) => {
@@ -217,7 +208,7 @@ function camStep(stage, failed) {
     li.className = i < k ? 'done' : i === k ? (failed ? 'fail' : 'doing') : '';
   });
   if (!failed) {
-    $('#cam-msg').innerHTML = stage === 'camera' ? '브라우저가 카메라 사용을 물으면 <b>허용</b>을 눌러 주세요.' : stage === 'ready' ? '준비 완료!' : stage === 'check' ? '이 기기에서 손 인식이 되는지 확인하는 중…' : '처음 한 번만 내려받습니다. 잠시만요…';
+    $('#cam-msg').innerHTML = tr(stage === 'camera' ? 'cam.msg.camera' : stage === 'ready' ? 'cam.msg.ready' : stage === 'check' ? 'cam.msg.check' : 'cam.msg.download');
     $('#cam-raw').textContent = '';
     $('#cam-actions').hidden = true;
     showNewTab($('#cam-newtab'), false);
@@ -234,7 +225,7 @@ function showNewTab(box, on) {
 }
 $$('.newtab button').forEach((b) => b.addEventListener('click', async () => {
   const url = b.parentElement.querySelector('code').textContent;
-  try { await navigator.clipboard.writeText(url); b.textContent = '복사됨'; } catch (e) { b.textContent = '길게 눌러 복사'; }
+  try { await navigator.clipboard.writeText(url); b.textContent = tr('newtab.copied'); } catch (e) { b.textContent = tr('newtab.hold'); }
 }));
 let camBusy = false;
 async function initCamera() {
@@ -250,7 +241,8 @@ async function initCamera() {
     t.destroy();
     camStep(e.stage || 'camera', true);
     const framed = IN_FRAME && (e.name === 'embedded' || e.name === 'NotAllowedError' || e.name === 'SecurityError');
-    $('#cam-msg').innerHTML = framed && e.name !== 'embedded' ? CAM_HELP.framedDenied : CAM_HELP[e.name] || CAM_HELP[e.stage] || '카메라를 시작하지 못했습니다.';
+    const hk = framed && e.name !== 'embedded' ? 'framedDenied' : ['embedded', 'insecure', 'unsupported', 'NotAllowedError', 'NotFoundError', 'NotReadableError'].includes(e.name) ? e.name : ['library', 'model'].includes(e.stage) ? e.stage : null;
+    $('#cam-msg').innerHTML = hk ? camHelp(hk) : tr('cam.fail');
     showNewTab($('#cam-newtab'), framed);
     $('#cam-raw').textContent = `(${e.stage || '?'} · ${e.name} · ${e.message})`;
     $('#cam-actions').hidden = false;
@@ -296,15 +288,15 @@ function updateChip(dt) {
   const n = tracker.hands.length;
   const clipped = tracker.hands.some((h) => h.clipped);
   el.dataset.state = stalled ? 'bad' : n && !clipped ? 'ok' : 'warn';
-  let txt = stalled ? '● 카메라 영상이 멈췄어요' + (tracker.lastError ? ' (' + tracker.lastError.slice(0, 40) + ')' : '')
-    : `● 카메라 켜짐 · ${Math.round(tracker.fps)}fps · ` + (clipped ? '손이 잘려요, 조금 멀리' : n ? `손 ${n}개 인식 중` : '손이 안 보여요');
+  let txt = stalled ? tr('chip.stalled') + (tracker.lastError ? ' (' + tracker.lastError.slice(0, 40) + ')' : '')
+    : tr('chip.on', { fps: Math.round(tracker.fps) }) + (clipped ? tr('chip.clipped') : n ? (n === 1 ? tr('chip.hand1') : tr('chip.hands', { n })) : tr('chip.none'));
   el.textContent = txt;
   if (S.screen === 'ready') {
-    const nm = (g) => (g ? GESTURES[g].name : '–');
-    $('#ready-status').textContent = stalled ? '카메라 영상이 들어오지 않습니다.'
-      : !n ? '손 전체가 화면에 보이게 해 주세요'
-      : clipped ? '손이 화면 밖으로 잘렸어요. 카메라에서 조금 더 멀리 해 주세요'
-      : S.one ? `인식된 동작: ${nm(input.stable[0])}` : `왼손: ${nm(input.stable[0])} · 오른손: ${nm(input.stable[1])}`;
+    const nm = (g) => (g ? tr('g.' + g) : '–');
+    $('#ready-status').textContent = stalled ? tr('ready.stalled')
+      : !n ? tr('ready.none')
+      : clipped ? tr('ready.clipped')
+      : S.one ? tr('ready.one', { g: nm(input.stable[0]) }) : tr('ready.two', { l: nm(input.stable[0]), r: nm(input.stable[1]) });
   }
 }
 // 영상 정규좌표(거울 반전됨) → 캔버스 좌표.
@@ -440,7 +432,7 @@ function celebrate(P, combo) {
 function comboBreak(lost) {
   const c = comboPos();
   shards(c.x, c.y, '#b9b0d9', 16, 1.2); burst(c.x, c.y, '#ff8fa3', 8, 1);
-  floatText(c.x, c.y, 'COMBO BREAK', '#ff8fa3', 0.8, `${lost}콤보에서 끊김`);
+  floatText(c.x, c.y, 'COMBO BREAK', '#ff8fa3', 0.8, tr('fx.break', { n: lost }));
   FX.red = Math.max(FX.red, 0.38); shake(8);
   audio.comboBreak(); vib(80);
 }
@@ -510,7 +502,7 @@ function applyJudge(n, judge, err, lane) {
   P.gauge = Math.min(100, P.gauge + P.gaugeUnit * G[judge]);
   if (err !== null) P.errs.push(err);
   const ui = JUDGE_UI[judge];
-  const sub = err !== null && judge !== 'perfect' ? (err < 0 ? '빠름' : '느림') : '';
+  const sub = err !== null && judge !== 'perfect' ? tr(err < 0 ? 'fx.early' : 'fx.late') : '';
   floatText(x, y - L.R * 2.1, ui.txt, ui.color, judge === 'perfect' ? 1.25 : 1, sub, judge === 'perfect');
   hitFx(n, judge, lane, P);
   audio.hit(n.g, judge, P.combo);
@@ -626,7 +618,7 @@ function finishPlay() {
   if (P.calib) return;
   const fc = P.counts.miss === 0 && P.notes.length > 0;
   const clear = P.gauge >= SCORE.gauge.clear;
-  FX.banner = { txt: fc ? 'FULL COMBO!!' : clear ? 'CLEAR!' : '아쉬워요…', age: 0, life: 1.9, big: true, tier: fc ? 4 : clear ? 2 : 0 };
+  FX.banner = { txt: fc ? 'FULL COMBO!!' : clear ? 'CLEAR!' : tr('fx.tooBad'), age: 0, life: 1.9, big: true, tier: fc ? 4 : clear ? 2 : 0 };
   if (fc || clear) {
     confetti(fc ? 160 : 100); FX.sun = 1; FX.white = 0.3; shake(8); vib([40, 50, 40, 50, 90]);
     for (let i = 0; i < (fc ? 7 : 4); i++) FX.bursts.push({ at: 0.1 + i * 0.18, x: W * (0.12 + Math.random() * 0.76), y: H * (0.12 + Math.random() * 0.4), color: PALETTE[i % 5] });
@@ -646,8 +638,8 @@ function showResult() {
       const d = Math.round(median(P.errs) * 1000 / 5) * 5;
       settings[key] = Math.max(-100, Math.min(300, settings[key] + d));
       LS.set('rpb.settings', settings);
-      $('#set-msg').textContent = `보정 완료: ${d >= 0 ? '+' : ''}${d}ms 적용 (현재 ${settings[key]}ms)`;
-    } else $('#set-msg').textContent = '입력이 부족해 보정하지 못했습니다. 메트로놈에 맞춰 다시 해 보세요.';
+      $('#set-msg').textContent = tr('set.calibDone', { d: (d >= 0 ? '+' : '') + d, now: settings[key] });
+    } else $('#set-msg').textContent = tr('set.calibFail');
     S.play = null; S.mode = S.prevMode; openSettings();
     return;
   }
@@ -655,21 +647,21 @@ function showResult() {
   const key = P.song.id + ':' + P.D.key + (P.one ? ':1' : '');
   if (!AUTO && (!best[key] || best[key].score < sc)) { best[key] = { score: sc, rank, combo: P.maxCombo }; LS.set('rpb.best', best); }
   const clear = P.gauge >= SCORE.gauge.clear, fc = P.counts.miss === 0;
-  $('#r-banner').textContent = fc ? 'FULL COMBO!!' : clear ? 'STAGE CLEAR' : 'STAGE FAILED';
-  $('#r-song').textContent = `${P.song.title} · ${P.D.label} Lv.${P.chart.level}${P.one ? ' · 한 손' : ''}`;
+  $('#r-banner').textContent = tr(fc ? 'res.fc' : clear ? 'res.clear' : 'res.fail');
+  $('#r-song').textContent = `${loc(P.song.title)} · ${P.D.label} Lv.${P.chart.level}${P.one ? tr('res.one') : ''}`;
   $('#r-rank').textContent = rank;
   $('#r-masc').src = `assets/img/mascot_${clear ? 'happy' : 'sad'}.png`;
   $('#r-p').textContent = P.counts.perfect; $('#r-g').textContent = P.counts.great; $('#r-o').textContent = P.counts.good; $('#r-m').textContent = P.counts.miss;
   const mean = P.errs.length ? P.errs.reduce((a, b) => a + b, 0) / P.errs.length : 0;
   const ms = Math.round(mean * 1000);
   const accPct = ((P.acc / P.total) * 100).toFixed(1);
-  $('#r-extra').textContent = `최대 ${P.maxCombo}콤보 · 정확도 ${accPct}% · 그루브 게이지 ${Math.round(P.gauge)}%` + (P.errs.length >= 8 ? ` · 타이밍 평균 ${Math.abs(ms)}ms ${ms < 0 ? '빠름' : '느림'}` : '');
+  $('#r-extra').textContent = tr('res.extra', { combo: P.maxCombo, acc: accPct, gauge: Math.round(P.gauge) }) + (P.errs.length >= 8 ? tr('res.timing', { ms: Math.abs(ms), dir: ms === 0 ? '' : tr(ms < 0 ? 'fx.early' : 'fx.late') }).trimEnd() : '');
   const ab = $('#btn-apply-offset');
   ab.hidden = !(P.errs.length >= 10 && Math.abs(ms) >= 25);
   ab.onclick = () => {
     const k = S.mode === 'camera' ? 'offCam' : 'offKey';
     settings[k] = Math.max(-100, Math.min(300, settings[k] + Math.round(ms / 5) * 5)); LS.set('rpb.settings', settings);
-    ab.hidden = true; toast(`판정 보정을 ${settings[k]}ms로 맞췄습니다.`);
+    ab.hidden = true; toast(tr('toast.offset', { ms: settings[k] }));
   };
   // 점수 카운트업
   const el = $('#r-score'); const t0 = performance.now();
@@ -698,13 +690,10 @@ function enterReady() {
   const cam = S.mode === 'camera';
   if (cam && tracker) tracker.setNumHands(S.one ? 1 : 2);
   const free = S.one || DIFFS[S.diff].laneFree;
-  $('#ready-title').textContent = cam ? '손이 보이나요? 동작을 해 보세요' : '카드를 하나씩 눌러 보세요';
+  $('#ready-title').textContent = tr(cam ? 'ready.camTitle' : 'ready.touchTitle');
   $('#ready-tip').textContent = cam
-    ? (S.one
-      ? '한 손 모드입니다. 손바닥을 카메라 쪽으로 하고, 손 전체가 화면에 들어오도록 카메라에서 한 뼘 반(30cm) 넘게 떨어뜨려 주세요. 밝은 곳일수록 잘 잡힙니다. '
-      : `양손 모드입니다. 폰을 세워 두고 팔 길이만큼 떨어져 양손을 화면 좌우에 들어 주세요. ${free ? '쉬움은 아무 손으로 해도 됩니다. ' : '왼쪽 노트는 왼손, 오른쪽 노트는 오른손입니다. '}`)
-      + '보(✋)를 1초간 들고 있으면 시작합니다.'
-    : `게임에서는 화면 아래 버튼이나 키보드(왼손 A·S·D / 오른손 J·K·L)로 연주합니다. ${free ? '어느 쪽 버튼이든 인정됩니다.' : '왼쪽 노트는 왼쪽 버튼, 오른쪽 노트는 오른쪽 버튼입니다.'}`;
+    ? (S.one ? tr('ready.tipOne') : tr('ready.tipTwo') + tr(free ? 'ready.tipFree' : 'ready.tipLanes')) + tr('ready.tipStart')
+    : tr('ready.tipTouch') + tr(free ? 'ready.tipTouchFree' : 'ready.tipTouchLanes');
   $$('.chk kbd').forEach((e) => (e.style.display = cam ? 'none' : ''));
   $('#ready-bar').style.display = cam ? '' : 'none';
   $('#ready-status').style.display = cam ? '' : 'none';
@@ -721,11 +710,11 @@ function watchDetection(dt) {
   S.noHandT += dt;
   if (S.noHandT > 6 && tracker.delegate === 'GPU' && tracker.selfTest.GPU !== true && !S.triedCpu) {
     S.triedCpu = true; S.noHandT = 0;
-    toast('손이 잡히지 않아 호환 방식으로 바꿔 봅니다…', 0);
-    tracker.switchDelegate('CPU').then((okSw) => toast(okSw ? '호환 방식으로 바꿨습니다. 손 전체를 화면에 보여 주세요.' : '호환 방식 전환에 실패했습니다.', 3500));
+    toast(tr('auto.trying'), 0);
+    tracker.switchDelegate('CPU').then((okSw) => toast(tr(okSw ? 'auto.ok' : 'auto.fail'), 3500));
   } else if (S.noHandT > 12 && S.screen === 'ready') {
     S.noHandT = -30;
-    toast('손이 계속 안 잡혀요. 밝은 곳에서, 손바닥을 카메라 쪽으로, 손 전체가 화면에 들어오게 해 보세요.', 6000);
+    toast(tr('auto.hint'), 6000);
   }
 }
 function updateReady(dt) {
@@ -750,7 +739,7 @@ function openSettings() {
   const dl = $('#s-delegate'); dl.value = settings.delegate;
   dl.onchange = () => {
     settings.delegate = dl.value; settings.gpuBroken = false; LS.set('rpb.settings', settings);
-    if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? `손 인식 처리 방식: ${tracker.delegate}` : ''; });
+    if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? tr('set.delegateNow', { mode: tracker.delegate }) : ''; });
   };
   for (const [id, key] of [['vib', 'vib'], ['shake', 'shake']]) {
     const el = $('#s-' + id); el.checked = !!settings[key];
@@ -766,11 +755,11 @@ async function startCalib(mode) {
   const bpm = 100, period = 0.6, beats = Array.from({ length: 18 }, (_, k) => k * period);
   const notes = [];
   for (let k = 4; k < 16; k++) notes.push({ t: beats[k], lane: k % 2, g: k % 2 ? 'P' : 'R', dur: 0 });
-  const song = { id: 'calib', title: '판정 보정', analysis: { bpm, period, beats, duration: 18 * period, energy: [], on: [], off: [], downbeat: 0 } };
+  const song = { id: 'calib', title: tr('calib.title'), analysis: { bpm, period, beats, duration: 18 * period, energy: [], on: [], off: [], downbeat: 0 } };
   $('#set-msg').textContent = '';
   startPlay(song, 'easy', { calib: true, chart: { notes, judgments: 12, level: 0 } });
   S.play.calibKey = mode === 'camera' ? 'offCam' : 'offKey';
-  toast('메트로놈 소리에 맞춰 바위 → 보를 번갈아 하세요 (4박 뒤 시작)', 3500);
+  toast(tr('calib.toast'), 3500);
 }
 
 // ───────────────────────── 버튼
@@ -797,7 +786,7 @@ $$('#hands button').forEach((b) => b.addEventListener('click', () => {
 }));
 click('#btn-go', async () => {
   const s = S.songs[S.songIdx];
-  try { await ensureSong(s); } catch (e) { toast('곡을 불러오지 못했습니다.'); return; }
+  try { await ensureSong(s); } catch (e) { toast(tr('toast.loadFail2')); return; }
   enterReady();
 });
 click('#btn-ready-back', () => show('select'));
@@ -849,7 +838,7 @@ function drawHandGuide(time) {
   if (ok(IMG.hand_paper)) { ctx.globalAlpha = a * 0.7; ctx.drawImage(IMG.hand_paper, cx - sz * 0.33, cy - sz * 0.33, sz * 0.66, sz * 0.66); ctx.globalAlpha = 1; }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${Math.max(15, R * 0.5)}px "Jua",sans-serif`;
   ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10,6,30,.85)'; ctx.lineJoin = 'round'; ctx.fillStyle = '#fff';
-  const msg = '손 전체가 이 안에 보이게';
+  const msg = tr('fx.guide');
   ctx.strokeText(msg, cx, cy + sz / 2 + R * 0.7); ctx.fillText(msg, cx, cy + sz / 2 + R * 0.7);
   ctx.restore();
 }
@@ -989,7 +978,7 @@ function drawPlay(time, dt) {
   ctx.fillStyle = pg; ctx.fillRect(0, 0, W * prog, 5);
   const fs = Math.max(13, R * 0.42);
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `${fs}px "Jua",sans-serif`;
-  ctx.fillText(P.song.title.length > 16 ? P.song.title.slice(0, 15) + '…' : P.song.title, 12, 12 + fs * 0.7);
+  const st = loc(P.song.title); ctx.fillText(st.length > 22 ? st.slice(0, 21) + '…' : st, 12, 12 + fs * 0.7);
   if (!P.calib) { ctx.fillStyle = P.D.color; ctx.font = `${fs * 0.85}px "Russo One",sans-serif`; ctx.fillText(`${P.D.label} Lv.${P.chart.level}`, 12, 12 + fs * 1.9); }
   if (!P.calib) {
     const target = score(P); P.shownScore += (target - P.shownScore) * Math.min(1, dt * 12);
@@ -1043,16 +1032,16 @@ function drawPlay(time, dt) {
   }
   if (t < 5 && !P.calib) {
     ctx.globalAlpha = Math.min(1, (5 - t) / 1); ctx.fillStyle = '#fff'; ctx.font = `${Math.max(14, R * 0.5)}px "Jua",sans-serif`;
-    if (P.one) ctx.fillText('한 손으로 OK!', W / 2, JY + R * 1.9);
-    else if (P.D.laneFree) ctx.fillText('아무 손이나 OK!', W / 2, JY - R * 2.6);
-    else { ctx.fillText('왼손', L.laneX[0], JY + R * 1.9); ctx.fillText('오른손', L.laneX[1], JY + R * 1.9); }
+    if (P.one) ctx.fillText(tr('fx.oneOk'), W / 2, JY + R * 1.9);
+    else if (P.D.laneFree) ctx.fillText(tr('fx.anyOk'), W / 2, JY - R * 2.6);
+    else { ctx.fillText(tr('fx.left'), L.laneX[0], JY + R * 1.9); ctx.fillText(tr('fx.right'), L.laneX[1], JY + R * 1.9); }
     ctx.globalAlpha = 1;
   }
   if (S.mode === 'camera' && tracker && tracker.hands.length === 0 && t > 0 && !P.ended) {
     ctx.fillStyle = 'rgba(0,0,0,.55)'; const tw = Math.min(W * 0.8, 360);
     ctx.beginPath(); ctx.roundRect(W / 2 - tw / 2, H * 0.52, tw, R * 1.1, 14); ctx.fill();
     ctx.fillStyle = '#ffd23f'; ctx.font = `${Math.max(14, R * 0.44)}px "Jua",sans-serif`;
-    ctx.fillText('손이 보이지 않아요 — 화면 안으로!', W / 2, H * 0.52 + R * 0.55);
+    ctx.fillText(tr('fx.noHand'), W / 2, H * 0.52 + R * 0.55);
   }
 }
 
@@ -1223,7 +1212,21 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 
+// ───────────────────────── 언어
+function refreshLang() {
+  applyDom();
+  const l = getLang();
+  $$('#langsw button').forEach((b) => b.classList.toggle('sel', b.dataset.lang === l));
+  $('#s-lang').value = l;
+  if (S.songs.length) renderSongs();
+  const sup = cameraSupport();
+  if (!sup.ok) $('#title-warn span').innerHTML = '📷 ' + camHelp(sup.reason);
+}
+$$('#langsw button').forEach((b) => b.addEventListener('click', () => { audio.ensure(); audio.ui(); setLang(b.dataset.lang); refreshLang(); }));
+$('#s-lang').addEventListener('change', (e) => { setLang(e.target.value); refreshLang(); });
+
 // ───────────────────────── 시작
+refreshLang();
 // 캔버스에 그리는 글꼴은 미리 불러 둔다(안 쓰인 글꼴은 브라우저가 내려받지 않는다)
 try { for (const f of ['20px "Jua"', '20px "Black Han Sans"', '20px "Russo One"']) document.fonts.load(f); } catch (e) {}
 resize();
@@ -1233,7 +1236,7 @@ initSongs().then(() => { if (Q.get('mode') === 'touch') toSelect('touch'); });
   // 카메라를 쓸 수 없는 환경이면 첫 화면에서 바로 알려 준다
   const sup = cameraSupport();
   if (!sup.ok) {
-    const w = $('#title-warn'); w.hidden = false; w.querySelector('span').innerHTML = '📷 ' + CAM_HELP[sup.reason];
+    const w = $('#title-warn'); w.hidden = false; w.querySelector('span').innerHTML = '📷 ' + camHelp(sup.reason);
     $('#title-note').hidden = true;
     showNewTab($('#title-newtab'), sup.reason === 'embedded');
   }
