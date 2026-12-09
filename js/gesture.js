@@ -112,21 +112,103 @@ export class HandTracker {
     this._cv = null;       // 인식에 넘길 프레임을 그려 두는 캔버스
     this.selfTest = {};    // 자가진단 결과 { GPU: true|false, CPU: true|false }
     this.gpuBroken = false;
+    this.useWorker = false; // 손 인식을 워커(별도 스레드)에서 돌리는가
+    this.worker = null;
+    this.detectMs = 0;     // 한 장 인식에 걸린 시간(ms, 평균)
+    this._busy = false; this._busySince = 0;
+    this._req = 0; this._wait = new Map();
+  }
+
+  // ── 워커 통신
+  _call(msg, transfer, timeoutMs = 60000) {
+    const id = ++this._req;
+    return new Promise((resolve, reject) => {
+      const to = setTimeout(() => { this._wait.delete(id); reject(new Error('worker timeout: ' + msg.op)); }, timeoutMs);
+      this._wait.set(id, (r) => { clearTimeout(to); resolve(r); });
+      this.worker.postMessage({ ...msg, id }, transfer || []);
+    });
+  }
+  _onWorker(ev, onStage) {
+    const m = ev.data;
+    if (m.op === 'result') {
+      this._busy = false;
+      if (m.skipped) return;
+      this.detectMs = this.detectMs ? this.detectMs * 0.9 + m.ms * 0.1 : m.ms;
+      this._handle(m, m.capT);
+      return;
+    }
+    if (m.op === 'frameError') { this._busy = false; this.lastError = m.error; return; }
+    if (m.op === 'stage') { onStage && onStage(m.stage); return; }
+    const cb = this._wait.get(m.id);
+    if (cb) { this._wait.delete(m.id); cb(m); }
+  }
+  async _bitmapOf(el, w, h) { return createImageBitmap(el === this.frame ? el : this._source(el, w, h)); }
+  // 프레임 크기: 긴 쪽 640px까지(카메라가 더 크게 주면 줄여서 보낸다)
+  _frameSize() {
+    const vw = this.video.videoWidth || 480, vh = this.video.videoHeight || 640;
+    const sc = Math.min(1, 640 / Math.max(vw, vh));
+    return [Math.round(vw * sc), Math.round(vh * sc)];
+  }
+
+  // 워커로 시작해 보고, 안 되면 false(호출한 쪽이 기존 방식으로 시작한다)
+  async _initWorker(onStage, opts, img) {
+    if (MP.noWorker || typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') return false;
+    let w;
+    try { w = new Worker(new URL('./hand-worker.js', import.meta.url), { type: 'module' }); }
+    catch (e) { this.lastError = 'worker: ' + (e.message || e); return false; }
+    this.worker = w;
+    w.onmessage = (ev) => this._onWorker(ev, onStage);
+    w.onerror = (e) => { this.lastError = 'worker: ' + (e.message || 'error'); };
+    try {
+      const r = await this._call({ op: 'init', bundle: new URL(MP.bundle, location.href).href, wasm: new URL(MP.wasm, location.href).href, model: new URL(MP.model, location.href).href, delegate: opts.delegate === 'CPU' ? 'CPU' : 'GPU', numHands: this.numHands }, null, 90000);
+      if (!r.ok) throw new Error(r.error || 'init failed');
+      this.delegate = r.delegate;
+      onStage('check');
+      const [fw, fh] = this._frameSize();
+      const test = async () => (img ? (await this._call({ op: 'selftest', bitmap: await this._bitmapOf(img, fw, fh) }, null, 30000)).ok : null);
+      this.selfTest[this.delegate] = await test();
+      if (this.delegate === 'GPU' && this.selfTest.GPU === false) {
+        const sw = await this._call({ op: 'delegate', value: 'CPU' });
+        if (sw.ok) {
+          this.delegate = 'CPU';
+          this.selfTest.CPU = await test();
+          if (this.selfTest.CPU) this.gpuBroken = true;
+          else { const back = await this._call({ op: 'delegate', value: 'GPU' }); if (back.ok) this.delegate = 'GPU'; } // 둘 다 실패면 GPU로
+        }
+      }
+      this.useWorker = true;
+      return true;
+    } catch (e) {
+      this.lastError = 'worker: ' + (e.message || e);
+      try { w.terminate(); } catch (x) {}
+      this.worker = null; this._wait.clear();
+      return false;
+    }
   }
 
   // 영상(또는 사진)을 2D 캔버스에 한 번 그려서 인식기에 넘긴다.
   // 일부 기기는 카메라 영상을 인식기가 직접 읽으면 빈 화면이 되는데, 캔버스를 거치면 화면에 보이는 그대로 전달된다.
-  _source(el, w, h) {
-    if (!this._cv) { this._cv = document.createElement('canvas'); this._cx = this._cv.getContext('2d'); }
-    if (this._cv.width !== w || this._cv.height !== h) { this._cv.width = w; this._cv.height = h; }
+  _source(el, w, h, key = 'test') {
+    this._cvs = this._cvs || {};
+    let c = this._cvs[key];
+    if (!c) { c = this._cvs[key] = document.createElement('canvas'); c._g = c.getContext('2d'); }
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const ew = el.videoWidth || el.naturalWidth || el.width, eh = el.videoHeight || el.naturalHeight || el.height;
-    if (ew === w && eh === h) this._cx.drawImage(el, 0, 0, w, h);
-    else { // 크기가 다르면(자가진단 사진) 비율을 지켜 가운데에 맞춘다
-      const sc = Math.min(w / ew, h / eh);
-      this._cx.fillStyle = '#888'; this._cx.fillRect(0, 0, w, h);
-      this._cx.drawImage(el, (w - ew * sc) / 2, (h - eh * sc) / 2, ew * sc, eh * sc);
+    const sc = Math.min(w / ew, h / eh);
+    if (Math.abs(ew * sc - w) < 1 && Math.abs(eh * sc - h) < 1) c._g.drawImage(el, 0, 0, w, h);
+    else { // 비율이 다르면(자가진단 사진) 비율을 지켜 가운데에 맞춘다
+      c._g.fillStyle = '#888'; c._g.fillRect(0, 0, w, h);
+      c._g.drawImage(el, (w - ew * sc) / 2, (h - eh * sc) / 2, ew * sc, eh * sc);
     }
-    return this._cv;
+    return c;
+  }
+  // 새 카메라 프레임을 한 번만 캔버스로 옮긴다. 화면 표시(main.js)와 손 인식이 이 캔버스를 같이 쓴다.
+  // (영상을 화면에 직접 매 프레임 그리면 기기에 따라 프레임마다 색 변환이 일어나 무척 느리다)
+  _grabFrame() {
+    const [fw, fh] = this._frameSize();
+    this.frame = this._source(this.video, fw, fh, 'frame');
+    this.frameSeq = (this.frameSeq || 0) + 1;
+    return this.frame;
   }
 
   // 자가진단: 손이 찍힌 사진을 넣어 지금 처리 방식이 실제로 손을 찾아내는지 본다. true/false, 사진이 없으면 null
@@ -169,6 +251,14 @@ export class HandTracker {
         await this.video.play();
       } catch (e) { throw fail('camera', e); }
     }
+    const img = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = MP.testImage; });
+    onStage('library');
+    // 1순위: 워커에서 인식(화면이 멈추지 않는다). 안 되면 아래의 기존 방식(같은 스레드)으로.
+    if (await this._initWorker(onStage, opts, img)) {
+      this._lastT = 0; this.detections = 0; this.framesSince = 0;
+      onStage('ready');
+      return;
+    }
     onStage('library');
     let mp, fileset;
     try {
@@ -194,7 +284,6 @@ export class HandTracker {
     // 자가진단: 일부 폰은 GPU 방식이 오류 없이 켜지지만 손을 하나도 못 찾는다. 사진으로 확인해 안 되면 CPU 방식으로 바꾼다.
     onStage('check');
     try {
-      const img = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = MP.testImage; });
       this.selfTest[this.delegate] = await this._selfTest(img);
       if (this.delegate === 'GPU' && this.selfTest.GPU === false) {
         const gpu = this.landmarker;
@@ -216,7 +305,9 @@ export class HandTracker {
     const v = this.video;
     const step = (now, meta) => {
       if (!this.running) return;
-      this._process(meta && meta.captureTime ? meta.captureTime : null);
+      const cap = meta && meta.captureTime ? meta.captureTime : null;
+      if (v.readyState >= 2 && v.videoWidth) this._grabFrame();
+      if (this.useWorker) this._pump(cap); else this._process(cap);
       v.requestVideoFrameCallback(step);
     };
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(step);
@@ -224,7 +315,7 @@ export class HandTracker {
       let last = -1;
       const loop = () => {
         if (!this.running) return;
-        if (v.currentTime !== last) { last = v.currentTime; this._process(null); }
+        if (v.currentTime !== last && v.readyState >= 2 && v.videoWidth) { last = v.currentTime; this._grabFrame(); if (this.useWorker) this._pump(null); else this._process(null); }
         requestAnimationFrame(loop);
       };
       loop();
@@ -233,7 +324,15 @@ export class HandTracker {
 
   // 처리 방식을 바꾼다(일부 기기는 GPU 방식에서 손이 전혀 안 잡힌다). 성공하면 true
   async switchDelegate(delegate) {
-    if (!this._make || delegate === this.delegate) return false;
+    if (delegate === this.delegate) return false;
+    if (this.useWorker) {
+      try {
+        const r = await this._call({ op: 'delegate', value: delegate });
+        if (r.ok) { this.delegate = r.delegate; this.detections = 0; this.framesSince = 0; this._lastT = 0; }
+        return !!r.ok;
+      } catch (e) { this.lastError = e.message || String(e); return false; }
+    }
+    if (!this._make) return false;
     const old = this.landmarker;
     this.landmarker = null; // 바꾸는 동안 처리 중단
     try {
@@ -247,24 +346,48 @@ export class HandTracker {
   async setNumHands(n) {
     if (n === this.numHands) return;
     this.numHands = n;
+    if (this.useWorker) { try { await this._call({ op: 'hands', value: n }); } catch (e) { this.lastError = e.message || String(e); } return; }
     try { if (this.landmarker && this.landmarker.setOptions) await this.landmarker.setOptions({ numHands: n }); } catch (e) { this.lastError = e.message || String(e); }
   }
 
   stop() { this.running = false; }
-  destroy() { this.stop(); this.stream?.getTracks().forEach((t) => t.stop()); this.landmarker?.close?.(); }
+  destroy() { this.stop(); this.stream?.getTracks().forEach((t) => t.stop()); this.landmarker?.close?.(); try { this.worker?.terminate(); } catch (e) {} }
 
   _process(captureTime) {
     const v = this.video;
-    if (!this.landmarker || v.readyState < 2 || !v.videoWidth) return;
+    if (!this.landmarker || !this.frame || v.readyState < 2 || !v.videoWidth) return;
     const now = performance.now();
     if (now <= this._lastT) return;
     let res;
-    try { res = this.landmarker.detectForVideo(this._source(v, v.videoWidth, v.videoHeight), now); } catch (e) { this.lastError = e.message || String(e); return; }
+    const t0 = performance.now();
+    try { res = this.landmarker.detectForVideo(this.frame, now); } catch (e) { this.lastError = e.message || String(e); return; }
+    const ms = performance.now() - t0;
+    this.detectMs = this.detectMs ? this.detectMs * 0.9 + ms * 0.1 : ms;
+    this._handle(res, captureTime && captureTime < now && now - captureTime < 500 ? captureTime : now - 70);
+  }
+
+  // 워커로 프레임 보내기: 앞 프레임을 처리하는 중이면 이번 프레임은 건너뛴다(밀리지 않게)
+  _pump(captureTime) {
+    const v = this.video;
+    if (!this.worker || !this.frame || v.readyState < 2 || !v.videoWidth) return;
+    const now = performance.now();
+    if (this._busy && now - this._busySince < 2000) return;
+    this._busy = true; this._busySince = now;
+    const capT = captureTime && captureTime < now && now - captureTime < 500 ? captureTime : now - 70;
+    this._bitmapOf(this.frame, 0, 0).then((bitmap) => {
+      try { this.worker.postMessage({ op: 'frame', bitmap, capT }, [bitmap]); }
+      catch (e) { this._busy = false; this.lastError = e.message || String(e); }
+    }, (e) => { this._busy = false; this.lastError = e.message || String(e); });
+  }
+
+  // 인식 결과(관절 좌표) → 손 목록·동작 분류. 워커·같은 스레드 방식이 함께 쓴다
+  _handle(res, capT) {
+    const v = this.video;
+    const now = performance.now();
     this.frames++; this.framesSince++; this.lastFrameAt = now;
     const dt = now - this._lastT; this._lastT = now;
     if (dt < 1000) this.fps = this.fps ? this.fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
-    // 촬영 시각을 알 수 있으면(Chrome) 그것을 쓰고, 아니면 평균적인 카메라 지연 70ms를 가정한다
-    const capT = captureTime && captureTime < now && now - captureTime < 500 ? captureTime : now - 70;
+    // capT: 촬영 시각(Chrome은 실제 값, 아니면 평균적인 카메라 지연 70ms를 가정)
     this.latency = this.latency * 0.9 + (performance.now() - capT) * 0.1;
 
     const aspect = v.videoWidth / v.videoHeight;

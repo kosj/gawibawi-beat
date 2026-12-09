@@ -46,11 +46,28 @@ const ok = (im) => im && im.complete && im.naturalWidth > 0;
 // ───────────────────────── 화면·레이아웃
 let W = 0, H = 0, DPR = 1, L = null;
 const noteSprites = {};
+const cache = { bg: null, vig: {} }; // 미리 그려 두는 그림(배경, 가장자리 발광)
+// 캔버스 해상도: 화면 픽셀 밀도(최대 2배)를 쓰되 전체 픽셀 수가 너무 많으면 줄인다.
+// 플레이 중 프레임이 계속 느리면(45fps 미만이 2초 이상) 해상도를 단계적으로 더 낮춘다.
+const RS = { auto: 1, slowT: 0, coolT: 0 };
+const PIXEL_BUDGET = 2.6e6;
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
   W = window.innerWidth; H = window.innerHeight;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  DPR = Math.min(dpr, Math.sqrt(PIXEL_BUDGET / (W * H))) * RS.auto;
+  DPR = Math.max(0.75, DPR);
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  cache.bg = null; cache.vig = {}; // 크기가 바뀌면 미리 그려 둔 그림을 다시 만든다
   layout();
+}
+function adaptScale(dt) {
+  if (!S.play || S.paused) { RS.slowT = 0; return; }
+  RS.coolT = Math.max(0, RS.coolT - dt);
+  if (frameAvg > 0.022) RS.slowT += dt; else RS.slowT = Math.max(0, RS.slowT - dt * 2);
+  if (RS.slowT > 2 && RS.coolT === 0 && RS.auto > 0.56) {
+    RS.auto *= 0.8; RS.slowT = 0; RS.coolT = 3;
+    resize();
+  }
 }
 function layout() {
   const R = Math.max(24, Math.min(58, Math.min(W, H) * 0.075));
@@ -63,6 +80,15 @@ function layout() {
     judgeY: touch ? H - padH - R * 1.7 : H * 0.74,
     spawnY: -R * 1.5,
   };
+  // 매 프레임 새로 만들던 그러데이션은 배치가 바뀔 때만 만든다
+  const JY = L.judgeY;
+  L.laneGrad = ctx.createLinearGradient(0, 0, 0, JY + R * 2);
+  L.laneGrad.addColorStop(0, 'rgba(10,6,30,0)'); L.laneGrad.addColorStop(0.5, 'rgba(10,6,30,.5)'); L.laneGrad.addColorStop(1, 'rgba(10,6,30,.72)');
+  L.flashW = ctx.createLinearGradient(0, JY - H * 0.5, 0, JY + R * 2);
+  L.flashW.addColorStop(0, 'rgba(255,255,255,0)'); L.flashW.addColorStop(1, 'rgba(255,255,255,.28)');
+  L.flashR = ctx.createLinearGradient(0, JY - H * 0.5, 0, JY + R * 2);
+  L.flashR.addColorStop(0, 'rgba(255,60,90,0)'); L.flashR.addColorStop(1, 'rgba(255,60,90,.3)');
+  L.prog = ctx.createLinearGradient(0, 0, W, 0); L.prog.addColorStop(0, '#ff3fa4'); L.prog.addColorStop(1, '#35e0ff');
   buildNoteSprites();
 }
 function buildNoteSprites() {
@@ -741,7 +767,7 @@ function openSettings() {
     settings.delegate = dl.value; settings.gpuBroken = false; LS.set('rpb.settings', settings);
     if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? tr('set.delegateNow', { mode: tracker.delegate }) : ''; });
   };
-  for (const [id, key] of [['vib', 'vib'], ['shake', 'shake']]) {
+  for (const [id, key] of [['vib', 'vib'], ['shake', 'shake'], ['fps', 'fps']]) {
     const el = $('#s-' + id); el.checked = !!settings[key];
     el.onchange = () => { settings[key] = el.checked; LS.set('rpb.settings', settings); if (key === 'vib' && el.checked) vib(30); };
   }
@@ -799,15 +825,37 @@ click('#btn-r-retry', () => startPlay(S.lastPlay.song, S.lastPlay.diff));
 click('#btn-r-next', () => { renderDetail(); show('select'); });
 
 // ───────────────────────── 그리기
+// 배경: 사진 맞추기 + 어둡게 덮기를 미리 한 장으로 그려 두고, 매 프레임은 그대로 한 번만 찍는다
 function drawBg(time, pulse, dim) {
-  ctx.fillStyle = '#0b0720'; ctx.fillRect(0, 0, W, H);
-  if (ok(IMG.bg)) {
-    const sc = Math.max(W / IMG.bg.naturalWidth, H / IMG.bg.naturalHeight) * (1 + 0.018 * pulse);
-    const w = IMG.bg.naturalWidth * sc, h = IMG.bg.naturalHeight * sc;
-    ctx.drawImage(IMG.bg, (W - w) / 2, (H - h) / 2, w, h);
+  if (!cache.bg || cache.bg.dim !== dim || cache.bg.ok !== ok(IMG.bg)) {
+    const c = (cache.bg && cache.bg.c) || document.createElement('canvas');
+    c.width = cv.width; c.height = cv.height;
+    const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.fillStyle = '#0b0720'; g.fillRect(0, 0, W, H);
+    if (ok(IMG.bg)) {
+      const sc = Math.max(W / IMG.bg.naturalWidth, H / IMG.bg.naturalHeight) * 1.02;
+      const w = IMG.bg.naturalWidth * sc, h = IMG.bg.naturalHeight * sc;
+      g.drawImage(IMG.bg, (W - w) / 2, (H - h) / 2, w, h);
+    }
+    g.fillStyle = `rgba(8,4,26,${dim})`; g.fillRect(0, 0, W, H);
+    cache.bg = { c, dim, ok: ok(IMG.bg) };
   }
-  ctx.fillStyle = `rgba(8,4,26,${dim})`; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(cache.bg.c, 0, 0, W, H);
 }
+// 화면 가장자리 발광(피버·미스): 작은 크기로 한 번 그려 두고 늘려서 찍는다(부드러운 그러데이션이라 티가 안 난다)
+function vignette(color) {
+  let c = cache.vig[color];
+  if (!c) {
+    c = cache.vig[color] = document.createElement('canvas');
+    const w = c.width = Math.max(64, Math.round(W / 4)), h = c.height = Math.max(64, Math.round(H / 4));
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.75);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, color);
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  }
+  return c;
+}
+const FEVER_HUES = ['#ff78c8', '#ffb43c', '#5dffa9', '#35e0ff', '#8b5cff', '#ff5c7a'];
 function drawCamera() {
   if (!tracker || !video.videoWidth) return;
   const r = camRect();
@@ -817,14 +865,15 @@ function drawCamera() {
   // 준비 화면에서는 내 손이 잘 보이도록 밝게, 플레이 중에는 노트가 잘 보이도록 설정값만큼
   ctx.globalAlpha = playing ? settings.cam : Math.max(settings.cam, 0.92);
   ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); // 거울처럼 좌우 반전
-  ctx.drawImage(video, r.x, r.y, r.w, r.h);
+  ctx.drawImage(tracker.frame || video, r.x, r.y, r.w, r.h); // 새 프레임마다 한 번 옮겨 둔 캔버스(빠름)
   ctx.restore();
   ctx.globalAlpha = 1;
   ctx.fillStyle = playing ? 'rgba(20,6,60,.25)' : 'rgba(20,6,60,.06)'; ctx.fillRect(r.x, r.y, r.w, r.h);
   ctx.restore();
   if (r.fit) {
-    ctx.save(); ctx.strokeStyle = 'rgba(53,224,255,.8)'; ctx.lineWidth = 3; ctx.shadowColor = '#35e0ff'; ctx.shadowBlur = 12;
-    ctx.beginPath(); ctx.roundRect(r.x + 4, r.y, r.w - 8, r.h, 22); ctx.stroke(); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.roundRect(r.x + 4, r.y, r.w - 8, r.h, 22);
+    ctx.strokeStyle = 'rgba(53,224,255,.22)'; ctx.lineWidth = 12; ctx.stroke(); // 흐림 그림자 대신 넓고 옅은 선
+    ctx.strokeStyle = 'rgba(53,224,255,.85)'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore();
   }
 }
 // 준비 화면: 손이 안 잡힐 때 어디에 어떻게 보여 줘야 하는지 안내
@@ -849,13 +898,16 @@ function drawHands() {
     const col = h.g ? GESTURES[h.g].color : '#ffffff';
     const P = h.pts.map((p) => [r.x + p.x * r.w, r.y + p.y * r.h]);
     ctx.save();
-    ctx.strokeStyle = col; ctx.lineWidth = Math.max(3, R * 0.09); ctx.lineCap = 'round';
-    ctx.shadowColor = col; ctx.shadowBlur = 14; ctx.globalAlpha = 0.9;
+    ctx.lineCap = 'round';
     ctx.beginPath();
     for (const [a, b] of HAND_LINKS) { ctx.moveTo(P[a][0], P[a][1]); ctx.lineTo(P[b][0], P[b][1]); }
-    ctx.stroke();
-    ctx.shadowBlur = 0; ctx.fillStyle = '#fff';
-    for (const [x, y] of P) { ctx.beginPath(); ctx.arc(x, y, Math.max(2, R * 0.06), 0, 7); ctx.fill(); }
+    const lw = Math.max(3, R * 0.09);
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.28; ctx.lineWidth = lw * 3; ctx.stroke(); // 빛 번짐(흐림 대신 넓은 선)
+    ctx.globalAlpha = 0.95; ctx.lineWidth = lw; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath();
+    const dr = Math.max(2, R * 0.06);
+    for (const [x, y] of P) { ctx.moveTo(x + dr, y); ctx.arc(x, y, dr, 0, 7); }
+    ctx.fill();
     const minY = Math.max(R * 1.6, Math.min(...P.map((p) => p[1])));
     const hx = Math.max(R, Math.min(W - R, r.x + h.cx * r.w));
     if (h.g) {
@@ -871,9 +923,9 @@ function drawStageFx(time, pulse, fever, tier = 0) {
     FX.ember += (4 + tier * 7) * FX.q * (1 / 60);
     while (FX.ember >= 1) { FX.ember--; part('ember', Math.random() * W, H + 6, (Math.random() - 0.5) * 60, -220 - Math.random() * 260 - tier * 40, 1.1 + Math.random() * 0.8, tier >= 4 ? PALETTE[Math.floor(Math.random() * 5)] : TIER_COLOR[tier], 1.5 + Math.random() * 2.5, -60); }
   }
-  // 스포트라이트
+  // 스포트라이트(느린 기기에서는 생략)
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < (FX.q < 0.7 ? 0 : 2); i++) {
     const x0 = i ? W : 0, ang = Math.sin(time * 0.7 + i * 2) * 0.3 + (i ? -1 : 1) * 0.55;
     const len = H * 1.3, wdt = 0.16;
     const g = ctx.createLinearGradient(x0, 0, x0 + Math.sin(ang) * len, Math.cos(ang) * len);
@@ -892,11 +944,10 @@ function drawStageFx(time, pulse, fever, tier = 0) {
     ctx.fillRect(i * bw + 2, H - h, bw - 4, h);
   }
   ctx.restore();
-  if (fever > 0.4) { // 피버: 화면 가장자리 발광
+  if (fever > 0.4) { // 피버: 화면 가장자리 발광(SUPER FEVER부터는 색이 돈다)
     const a = (fever - 0.4) * 0.5 * (0.6 + 0.4 * pulse);
-    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.75);
-    g.addColorStop(0, 'rgba(255,210,63,0)'); g.addColorStop(1, tier >= 3 ? `hsla(${(time * 70) % 360},100%,65%,${a})` : `rgba(255,120,200,${a})`);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const col = tier >= 3 ? FEVER_HUES[Math.floor(time * 1.2) % FEVER_HUES.length] : FEVER_HUES[0];
+    ctx.save(); ctx.globalAlpha = Math.min(1, a * 1.6); ctx.drawImage(vignette(col), 0, 0, W, H); ctx.restore();
   }
 }
 
@@ -906,14 +957,10 @@ function drawPlay(time, dt) {
   // 레인
   for (let l = 0; l < L.n; l++) {
     const x = L.laneX[l], w = L.laneW;
-    const g = ctx.createLinearGradient(0, 0, 0, JY + R * 2);
-    g.addColorStop(0, 'rgba(10,6,30,0)'); g.addColorStop(0.5, 'rgba(10,6,30,.5)'); g.addColorStop(1, 'rgba(10,6,30,.72)');
-    ctx.fillStyle = g; ctx.fillRect(x - w / 2, 0, w, JY + R * 2);
+    ctx.fillStyle = L.laneGrad; ctx.fillRect(x - w / 2, 0, w, JY + R * 2);
     const f = FX.flash[l];
     if (f) {
-      const fg = ctx.createLinearGradient(0, JY - H * 0.5, 0, JY + R * 2);
-      fg.addColorStop(0, 'rgba(255,255,255,0)'); fg.addColorStop(1, f > 0 ? `rgba(255,255,255,${0.28 * f})` : `rgba(255,60,90,${0.3 * -f})`);
-      ctx.fillStyle = fg; ctx.fillRect(x - w / 2, 0, w, JY + R * 2);
+      ctx.globalAlpha = Math.abs(f); ctx.fillStyle = f > 0 ? L.flashW : L.flashR; ctx.fillRect(x - w / 2, 0, w, JY + R * 2); ctx.globalAlpha = 1;
       FX.flash[l] = f > 0 ? Math.max(0, f - dt * 5) : Math.min(0, f + dt * 4);
     }
     ctx.strokeStyle = tier ? `hsla(${(time * 90 + l * 60) % 360},100%,72%,${0.22 + 0.1 * tier})` : 'rgba(255,255,255,.16)'; ctx.lineWidth = 2 + tier;
@@ -921,9 +968,9 @@ function drawPlay(time, dt) {
     // 판정 링 + 지금 인식된 동작
     const cur = L.n === 1 ? input.stable[0] || input.stable[1] : input.stable[l], col = cur ? GESTURES[cur].color : '#ffffff';
     ctx.save();
-    ctx.shadowColor = col; ctx.shadowBlur = 18 + 14 * P.pulse;
-    ctx.strokeStyle = col; ctx.lineWidth = R * 0.13;
-    ctx.beginPath(); ctx.arc(x, JY, R * (1.16 + 0.07 * P.pulse + 0.24 * FX.punch[l]), 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, JY, R * (1.16 + 0.07 * P.pulse + 0.24 * FX.punch[l]), 0, 7);
+    ctx.strokeStyle = col; ctx.globalAlpha = 0.18 + 0.14 * P.pulse; ctx.lineWidth = R * (0.42 + 0.12 * P.pulse); ctx.stroke(); // 빛 번짐(흐림 대신 넓은 선)
+    ctx.globalAlpha = 1; ctx.lineWidth = R * 0.13; ctx.stroke();
     FX.punch[l] = Math.max(0, FX.punch[l] - dt * 7);
     ctx.restore();
     ctx.fillStyle = 'rgba(10,6,30,.55)'; ctx.beginPath(); ctx.arc(x, JY, R * 1.05, 0, 7); ctx.fill();
@@ -974,8 +1021,7 @@ function drawPlay(time, dt) {
   ctx.textBaseline = 'middle';
   const prog = Math.max(0, Math.min(1, t / P.endAt));
   ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.fillRect(0, 0, W, 5);
-  const pg = ctx.createLinearGradient(0, 0, W, 0); pg.addColorStop(0, '#ff3fa4'); pg.addColorStop(1, '#35e0ff');
-  ctx.fillStyle = pg; ctx.fillRect(0, 0, W * prog, 5);
+  ctx.fillStyle = L.prog; ctx.fillRect(0, 0, W * prog, 5);
   const fs = Math.max(13, R * 0.42);
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `${fs}px "Jua",sans-serif`;
   const st = loc(P.song.title); ctx.fillText(st.length > 22 ? st.slice(0, 21) + '…' : st, 12, 12 + fs * 0.7);
@@ -1025,9 +1071,10 @@ function drawPlay(time, dt) {
     if (stp <= 3) {
       const fr = t < 0 ? 1 - ((-t / 0.6) % 1 || 1) : t / 0.6;
       const txt = stp === 0 ? 'GO!' : String(stp);
-      ctx.save(); ctx.globalAlpha = 1 - fr * 0.7; ctx.shadowColor = '#ff3fa4'; ctx.shadowBlur = 30;
-      ctx.fillStyle = '#fff'; ctx.font = `${R * 3.4 * (1.25 - fr * 0.35)}px "Russo One",sans-serif`;
-      ctx.fillText(txt, W / 2, H * 0.45); ctx.restore();
+      ctx.save(); ctx.globalAlpha = 1 - fr * 0.7;
+      ctx.font = `${R * 3.4 * (1.25 - fr * 0.35)}px "Russo One",sans-serif`; ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255,63,164,.55)'; ctx.lineWidth = R * 0.5; ctx.strokeText(txt, W / 2, H * 0.45);
+      ctx.fillStyle = '#fff'; ctx.fillText(txt, W / 2, H * 0.45); ctx.restore();
     }
   }
   if (t < 5 && !P.calib) {
@@ -1171,6 +1218,20 @@ function drawFx(dt, time = 0) {
 }
 
 let lastTs = 0, frameAvg = 0.016;
+// 설정의 "Show FPS": 화면 그리기 속도와 손 인식 속도를 왼쪽 아래에 표시
+let fpsTxt = '', fpsT = 0;
+function drawFps(dt) {
+  fpsT -= dt;
+  if (fpsT <= 0) {
+    fpsT = 0.5;
+    fpsTxt = `${Math.round(1 / frameAvg)} FPS · ${DPR.toFixed(2)}x`;
+    if (tracker && S.mode === 'camera') fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate}`;
+  }
+  ctx.font = '12px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+  const y = H - (S.mode === 'camera' && tracker ? 46 : 8);
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(6, y - 16, ctx.measureText(fpsTxt).width + 8, 18);
+  ctx.fillStyle = '#5dffa9'; ctx.fillText(fpsTxt, 10, y);
+}
 function frame(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016); lastTs = ts;
   const time = ts / 1000;
@@ -1187,6 +1248,7 @@ function frame(ts) {
   // 느린 기기에서는 입자 수를 자동으로 줄인다
   frameAvg = frameAvg * 0.95 + dt * 0.05;
   FX.q = frameAvg > 0.045 ? 0.4 : frameAvg > 0.03 ? 0.65 : 1;
+  adaptScale(dt);
   ctx.save();
   if (FX.shake > 0.3) { // 흔들림: 짧고 빠르게 잦아든다
     ctx.translate((Math.random() - 0.5) * 2 * FX.shake, (Math.random() - 0.5) * 2 * FX.shake);
@@ -1203,11 +1265,11 @@ function frame(ts) {
   if (camOn) drawHands();
   if (camOn && S.screen === 'ready' && tracker.hands.length === 0) drawHandGuide(time);
   ctx.restore();
+  if (settings.fps) drawFps(dt);
   if (FX.white > 0.004) { ctx.fillStyle = `rgba(255,255,255,${FX.white})`; ctx.fillRect(0, 0, W, H); FX.white *= Math.exp(-dt * 12); }
   if (FX.red > 0.004) { // 미스·콤보 끊김: 가장자리가 붉게 번쩍
-    const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.72);
-    g.addColorStop(0, 'rgba(255,40,80,0)'); g.addColorStop(1, `rgba(255,40,80,${FX.red})`);
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); FX.red *= Math.exp(-dt * 6);
+    ctx.globalAlpha = Math.min(1, FX.red); ctx.drawImage(vignette('#ff2850'), 0, 0, W, H); ctx.globalAlpha = 1;
+    FX.red *= Math.exp(-dt * 6);
   }
   requestAnimationFrame(frame);
 }

@@ -16,7 +16,7 @@
 @font-face{font-family:"Russo One";src:url(assets/fonts/russo-one.woff) format("woff");font-display:swap}
 /* 네온 아케이드 무대: 짙은 남색 바탕에 마젠타·시안·노랑 3색(=가위바위보 색) 포인트 */
 :root{
-  --bg:#0b0720; --panel:rgba(22,12,52,.82); --line:rgba(255,255,255,.14);
+  --bg:#0b0720; --panel:rgba(22,12,52,.92); --line:rgba(255,255,255,.14);
   --ink:#fff; --dim:#b9b0d9; --rock:#ff5c7a; --scissors:#ffd23f; --paper:#35e0ff; --violet:#8b5cff; --pink:#ff3fa4;
   --disp:"Black Han Sans","Jua",sans-serif; --ui:"Jua","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --num:"Russo One","Black Han Sans",sans-serif;
 }
@@ -35,7 +35,7 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 .btn.ghost{background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 2px var(--line);font-size:clamp(14px,2vmin,18px)}
 .btn:disabled{filter:grayscale(1) brightness(.6);cursor:default}
 .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:22px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:18px}
 .tiny{font-size:13px;color:var(--dim);line-height:1.5}
 </style>
 </head>
@@ -325,6 +325,7 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
     <div class="tiny" data-i18n="set.delegateHelp">If your hand is never detected, switch the mode to “Compatible”.</div>
     <label><span data-i18n="set.vib">Hit vibration</span> <input type="checkbox" id="s-vib" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <label><span data-i18n="set.shake">Screen shake</span> <input type="checkbox" id="s-shake" style="width:22px;height:22px;accent-color:var(--pink)"></label>
+    <label><span data-i18n="set.fps">Show FPS</span> <input type="checkbox" id="s-fps" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <div class="tiny" data-i18n="set.vibHelp">Vibration only works on supported phones (e.g. Chrome on Android).</div>
     <label><span data-i18n="set.lang">Language</span>
       <select id="s-lang" style="font:inherit;padding:6px 10px;border-radius:10px;background:#1d1244;color:#fff;border:1px solid var(--line)"><option value="en">English</option><option value="ko">한국어</option></select>
