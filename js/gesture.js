@@ -34,15 +34,17 @@ function dist(a, b) {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-// 손가락이 펴졌는지: 손끝이 PIP 관절보다 손목에서 충분히 멀면 편 것.
-// prevExt(직전 상태)를 주면 경계에서 떨리지 않도록 히스테리시스를 건다.
-export function fingerStates(pts, prevExt) {
+// 손가락 펴짐 비율: (손목→손끝) ÷ (손목→PIP 관절). 펴면 1.3~1.7, 접으면 0.6~0.9쯤 된다.
+export function fingerRatios(pts) {
   const w = pts[0];
-  return FINGERS.map(([pip, tip], i) => {
-    const r = dist(pts[tip], w) / (dist(pts[pip], w) + 1e-6);
-    const th = prevExt && prevExt[i] ? 1.02 : 1.16;
-    return r > th;
-  });
+  return FINGERS.map(([pip, tip]) => dist(pts[tip], w) / (dist(pts[pip], w) + 1e-6));
+}
+// 히스테리시스: 접힌 손가락은 ENTER를 넘어야 '펴짐', 펴진 손가락은 EXIT 아래로 내려가야 '접힘'.
+// MID는 전환 시각을 프레임 사이에서 보간할 때 쓰는 '가운데' 값, SURE는 확실한 자세로 볼 여유
+export const RATIO = { ENTER: 1.14, EXIT: 1.04, MID: 1.09, SURE: 0.13 };
+export function fingerStates(pts, prevExt, ratios) {
+  const rs = ratios || fingerRatios(pts);
+  return rs.map((r, i) => r > (prevExt && prevExt[i] ? RATIO.EXIT : RATIO.ENTER));
 }
 
 // 손가락 상태 → 'R'(바위) | 'S'(가위) | 'P'(보) | null(그 외)
@@ -70,9 +72,10 @@ export class LaneInput {
     this.lastSeen = [{ R: -9, S: -9, P: -9 }, { R: -9, S: -9, P: -9 }];
   }
   // 카메라 프레임마다 호출. confirm: 몇 프레임 연속으로 보여야 확정하는지(떨림 방지)
-  feed(lane, g, t, confirm = 2) {
+  // tStart: 이 동작으로 바뀐 순간(프레임 사이를 보간한 값). 없으면 t
+  feed(lane, g, t, confirm = 2, tStart = t) {
     if (g === this.cand[lane]) this.candN[lane]++;
-    else { this.cand[lane] = g; this.candN[lane] = 1; this.candT[lane] = t; }
+    else { this.cand[lane] = g; this.candN[lane] = 1; this.candT[lane] = tStart; }
     if (this.candN[lane] >= confirm && g !== this.stable[lane]) {
       this.stable[lane] = g;
       this.since[lane] = this.candT[lane];
@@ -99,7 +102,11 @@ export class HandTracker {
     this.onFrame = null;   // (hands, captureTimePerfMs) => void
     this.running = false;
     this._prevExt = [null, null];
+    this._prevHand = [null, null]; // 레인별 직전 프레임 {r: 비율들, capT}
     this._lastT = 0;
+    this.maxSide = 640;    // 인식에 넘길 프레임의 긴 변(인식이 느린 기기는 480으로 줄인다)
+    this._frameCap = 0;    // 가장 최근에 옮긴 카메라 프레임의 촬영 시각 추정
+    this._sentSeq = 0;     // 워커로 보낸 마지막 프레임 번호
     this.frames = 0;       // 처리한 프레임 수
     this.lastFrameAt = 0;  // 마지막으로 프레임을 처리한 시각(performance.now)
     this.lastError = '';
@@ -135,6 +142,9 @@ export class HandTracker {
       if (m.skipped) return;
       this.detectMs = this.detectMs ? this.detectMs * 0.9 + m.ms * 0.1 : m.ms;
       this._handle(m, m.capT);
+      this._adaptSize();
+      // 처리하는 동안 새 카메라 프레임이 왔으면 다음 프레임을 기다리지 않고 바로 보낸다(쉬는 시간 없이)
+      if (this.running && this.frameSeq > this._sentSeq) this._pump();
       return;
     }
     if (m.op === 'frameError') { this._busy = false; this.lastError = m.error; return; }
@@ -146,7 +156,7 @@ export class HandTracker {
   // 프레임 크기: 긴 쪽 640px까지(카메라가 더 크게 주면 줄여서 보낸다)
   _frameSize() {
     const vw = this.video.videoWidth || 480, vh = this.video.videoHeight || 640;
-    const sc = Math.min(1, 640 / Math.max(vw, vh));
+    const sc = Math.min(1, this.maxSide / Math.max(vw, vh));
     return [Math.round(vw * sc), Math.round(vh * sc)];
   }
 
@@ -204,6 +214,11 @@ export class HandTracker {
   }
   // 새 카메라 프레임을 한 번만 캔버스로 옮긴다. 화면 표시(main.js)와 손 인식이 이 캔버스를 같이 쓴다.
   // (영상을 화면에 직접 매 프레임 그리면 기기에 따라 프레임마다 색 변환이 일어나 무척 느리다)
+  // 인식이 느리면(한 장 50ms 넘게) 프레임을 480px로 줄여 옮기기·전처리 비용을 덜고, 빨라지면 되돌린다
+  _adaptSize() {
+    if (this.maxSide === 640 && this.detectMs > 50 && this.framesSince > 20) this.maxSide = 480;
+    else if (this.maxSide === 480 && this.detectMs < 28) this.maxSide = 640;
+  }
   _grabFrame() {
     const [fw, fh] = this._frameSize();
     this.frame = this._source(this.video, fw, fh, 'frame');
@@ -305,9 +320,8 @@ export class HandTracker {
     const v = this.video;
     const step = (now, meta) => {
       if (!this.running) return;
-      const cap = meta && meta.captureTime ? meta.captureTime : null;
-      if (v.readyState >= 2 && v.videoWidth) this._grabFrame();
-      if (this.useWorker) this._pump(cap); else this._process(cap);
+      if (v.readyState >= 2 && v.videoWidth) { this._grabFrame(); this._frameCap = this._capTime(meta); }
+      if (this.useWorker) this._pump(); else this._process(this._frameCap);
       v.requestVideoFrameCallback(step);
     };
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(step);
@@ -315,7 +329,7 @@ export class HandTracker {
       let last = -1;
       const loop = () => {
         if (!this.running) return;
-        if (v.currentTime !== last && v.readyState >= 2 && v.videoWidth) { last = v.currentTime; this._grabFrame(); if (this.useWorker) this._pump(null); else this._process(null); }
+        if (v.currentTime !== last && v.readyState >= 2 && v.videoWidth) { last = v.currentTime; this._grabFrame(); this._frameCap = this._capTime(null); if (this.useWorker) this._pump(); else this._process(this._frameCap); }
         requestAnimationFrame(loop);
       };
       loop();
@@ -350,6 +364,14 @@ export class HandTracker {
     try { if (this.landmarker && this.landmarker.setOptions) await this.landmarker.setOptions({ numHands: n }); } catch (e) { this.lastError = e.message || String(e); }
   }
 
+  // 촬영 시각 추정: 브라우저가 알려 주면(captureTime) 그 값, 아니면 프레임이 화면에 넘어온 시각(presentationTime)에서
+  // 카메라 처리 지연을 뺀 값. 콜백이 불린 시각을 쓰는 것보다 프레임마다 흔들림이 적다.
+  _capTime(meta) {
+    const now = performance.now();
+    if (meta && meta.captureTime && meta.captureTime < now && now - meta.captureTime < 500) return meta.captureTime;
+    if (meta && meta.presentationTime && meta.presentationTime <= now && now - meta.presentationTime < 200) return meta.presentationTime - 60;
+    return now - 70;
+  }
   stop() { this.running = false; }
   destroy() { this.stop(); this.stream?.getTracks().forEach((t) => t.stop()); this.landmarker?.close?.(); try { this.worker?.terminate(); } catch (e) {} }
 
@@ -363,17 +385,19 @@ export class HandTracker {
     try { res = this.landmarker.detectForVideo(this.frame, now); } catch (e) { this.lastError = e.message || String(e); return; }
     const ms = performance.now() - t0;
     this.detectMs = this.detectMs ? this.detectMs * 0.9 + ms * 0.1 : ms;
-    this._handle(res, captureTime && captureTime < now && now - captureTime < 500 ? captureTime : now - 70);
+    this._handle(res, captureTime || now - 70);
+    this._adaptSize();
   }
 
-  // 워커로 프레임 보내기: 앞 프레임을 처리하는 중이면 이번 프레임은 건너뛴다(밀리지 않게)
-  _pump(captureTime) {
+  // 워커로 프레임 보내기: 앞 프레임을 처리하는 중이면 보내지 않고, 처리가 끝나는 즉시 그때의 최신 프레임을 보낸다
+  _pump() {
     const v = this.video;
     if (!this.worker || !this.frame || v.readyState < 2 || !v.videoWidth) return;
     const now = performance.now();
     if (this._busy && now - this._busySince < 2000) return;
-    this._busy = true; this._busySince = now;
-    const capT = captureTime && captureTime < now && now - captureTime < 500 ? captureTime : now - 70;
+    if (this.frameSeq <= this._sentSeq) return; // 이미 보낸 프레임
+    this._busy = true; this._busySince = now; this._sentSeq = this.frameSeq;
+    const capT = this._frameCap || now - 70;
     this._bitmapOf(this.frame, 0, 0).then((bitmap) => {
       try { this.worker.postMessage({ op: 'frame', bitmap, capT }, [bitmap]); }
       catch (e) { this._busy = false; this.lastError = e.message || String(e); }
@@ -414,15 +438,34 @@ export class HandTracker {
       this._soloLane = c < 0.42 ? 0 : c > 0.58 ? 1 : this._soloLane;
       found[0].lane = this._soloLane;
     }
-    const ext = [null, null];
+    const ext = [null, null], prevHand = [null, null];
     for (const f of found.slice(0, 2)) {
-      const e = fingerStates(f.src, this._prevExt[f.lane]);
+      const r = fingerRatios(f.src), pe = this._prevExt[f.lane], e = fingerStates(null, pe, r);
       ext[f.lane] = e;
       f.ext = e;
       f.g = classify(e);
+      f.capT = capT;
+      // 확실한 자세: 모든 손가락이 경계(MID)에서 충분히 떨어져 있다 → 한 프레임만 보고도 확정해도 된다.
+      // 가위는 바위↔보로 바뀌는 도중에 잠깐 비칠 수 있어(손가락이 차례로 펴지거나 접힐 때) 늘 두 프레임을 본다
+      f.sure = (f.g === 'R' || f.g === 'P') && r.every((x) => Math.abs(x - RATIO.MID) > RATIO.SURE);
+      // 전환 시각 보간: 직전 프레임과 이번 프레임 사이 어디쯤에서 손가락이 경계를 넘었는지 비율로 추정한다.
+      // 인식이 초당 15~30장이라 생기는 33~66ms의 계단(늦게 잡히는 오차)을 줄인다.
+      f.tOn = capT;
+      const ph = this._prevHand[f.lane];
+      if (ph && pe && capT - ph.capT < 200 && capT > ph.capT) {
+        let k = 0;
+        for (let i = 0; i < 4; i++) {
+          if (e[i] === pe[i]) continue;
+          const r0 = ph.r[i], r1 = r[i];
+          if (Math.abs(r1 - r0) > 1e-6) k = Math.max(k, Math.min(1, Math.max(0, (RATIO.MID - r0) / (r1 - r0))));
+        }
+        if (k > 0) f.tOn = ph.capT + k * (capT - ph.capT);
+      }
+      prevHand[f.lane] = { r, capT };
       delete f.src;
     }
     this._prevExt = ext;
+    this._prevHand = prevHand;
     this.hands = found.slice(0, 2);
     if (this.onFrame) this.onFrame(this.hands, capT);
   }

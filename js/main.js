@@ -19,8 +19,9 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const settings = Object.assign({ offCam: 40, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', gpuBroken: false, vib: true, voice: true, shake: !window.matchMedia('(prefers-reduced-motion: reduce)').matches }, LS.get('rpb.settings', {}));
+const settings = Object.assign({ offCam: 15, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', gpuBroken: false, vib: true, voice: true, shake: !window.matchMedia('(prefers-reduced-motion: reduce)').matches }, LS.get('rpb.settings', {}));
 if (settings.cam === 0.55) settings.cam = 0.7; // 예전 기본값은 너무 어두웠다
+if (!settings.v2) { if (settings.offCam === 40) settings.offCam = 15; settings.v2 = 1; } // 전환 시각 보간·촬영 시각 추정 개선으로 동작이 덜 늦게 잡혀 카메라 기본 보정값을 40 → 15ms로
 const best = LS.get('rpb.best', {});
 const Q = new URLSearchParams(location.search);
 const AUTO = Q.get('auto'); // 테스트·데모용 자동 연주: 1=정확, 2=사람처럼 흔들림
@@ -34,7 +35,7 @@ function isOneHand() {
   return S.mode === 'camera' && H > W * 1.15; // 세로 화면 = 손에 든 폰
 }
 window.__game = S;
-window.__audio = audio; // 테스트용
+window.__audio = audio; window.__input = input; // 테스트용
 
 // ───────────────────────── 이미지
 const IMG = {};
@@ -304,9 +305,14 @@ async function initCamera() {
   tracker = S.tracker = t;
   tracker.onFrame = (hands, capT) => {
     const P = S.play;
-    const t2 = P && !S.paused ? audio.songTimeAt(capT) - settings.offCam / 1000 : capT / 1000;
+    const playing = P && !S.paused;
+    // 촬영 시각(성능 시계 ms) → 판정에 쓰는 시각(초): 플레이 중엔 곡 시간에서 카메라 보정값을 뺀다
+    const toT = (ms) => (playing ? audio.songTimeAt(ms) - settings.offCam / 1000 : ms / 1000);
+    const t2 = toT(capT);
+    for (const h of hands) h.t2on = toT(h.tOn || capT);
     const now = capT / 1000;
-    // 처리 속도가 느린 기기는 1프레임만 보여도 확정한다(2프레임을 기다리면 반응이 너무 늦다)
+    // 처리 속도가 느린 기기는 1프레임만 보여도 확정한다(2프레임을 기다리면 반응이 너무 늦다).
+    // 손가락이 모두 경계에서 멀리 있는 '확실한 자세'도 바로 확정한다(feedLane)
     const confirm = tracker.fps && tracker.fps < 18 ? 1 : 2;
     const one = P ? P.one : S.one;
     if (one) {
@@ -327,7 +333,7 @@ function feedLane(lane, h, t2, now, confirm) {
   let g = h ? h.g : null;
   if (h) { camLast[lane].g = h.g; camLast[lane].at = now; }
   else if (now - camLast[lane].at < 0.25) g = camLast[lane].g;
-  input.feed(lane, g, t2, confirm);
+  input.feed(lane, g, t2, h && h.sure ? 1 : confirm, h ? h.t2on : t2);
 }
 // 카메라 상태 칩: 켜졌는지, 초당 몇 장 처리하는지, 손이 몇 개 보이는지 항상 보여 준다
 let chipT = 0;
