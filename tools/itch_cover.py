@@ -49,7 +49,7 @@ def _paste_clip(dst, src, xy):
 
 
 def sprite(name, size):
-    s = Image.open(G + 'assets/img/' + name + '.png').convert('RGBA')
+    s = Image.open(G + 'tools/art-src/' + name + '.png').convert('RGBA')
     return s.resize((size, size), Image.LANCZOS)
 
 
@@ -103,7 +103,7 @@ LANG = {
 
 def make_cover(L):
     W, H = 630, 500
-    bg = cover_crop(Image.open(G + 'assets/img/bg_stage.jpg').convert('RGB'), W, H, 0.55).convert('RGBA')
+    bg = cover_crop(Image.open(G + 'tools/art-src/bg_stage.jpg').convert('RGB'), W, H, 0.55).convert('RGBA')
     dim = Image.new('RGBA', (W, H), (12, 6, 34, 70))
     bg.alpha_composite(dim)
     # 무대 중앙 스포트라이트
@@ -124,7 +124,7 @@ def make_cover(L):
 
 def make_banner(L):
     W, H = 960, 300
-    bg = cover_crop(Image.open(G + 'assets/img/bg_stage.jpg').convert('RGB'), W, H, 0.45).convert('RGBA')
+    bg = cover_crop(Image.open(G + 'tools/art-src/bg_stage.jpg').convert('RGB'), W, H, 0.45).convert('RGBA')
     bg.alpha_composite(Image.new('RGBA', (W, H), (12, 6, 34, 90)))
     title(bg, L['name'], W // 2, 44, L['banner_size'], L['banner_sub'], 26, L['tf'], L['sf'])
     for name, (x, y), col in (

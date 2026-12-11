@@ -10,6 +10,24 @@ const MP = Object.assign({
   testImage: 'assets/img/selftest_hands.jpg', // 자가진단용: 손이 분명히 찍힌 사진
 }, globalThis.RPB_MEDIAPIPE || {});
 
+// 손 인식 파일(모델 약 7.5MB, wasm 약 9MB)을 미리 받아 브라우저 캐시에 넣어 둔다. 나중에 인식기가 같은 주소를 받을 때 캐시에서 바로 읽는다.
+// - 카메라 시작 때: 권한 창·카메라 켜기와 동시에 받기 시작(기다리는 시간이 겹친다)
+// - 첫 화면에서: 와이파이·유선이거나 데스크톱이고 데이터 절약 모드가 아닐 때만(idle=true)
+let prefetched = false;
+export function prefetchTracking(idle = false) {
+  if (prefetched || MP.videoUrl) return;
+  const c = navigator.connection;
+  if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))) return;
+  if (idle) {
+    const wired = c && (c.type === 'wifi' || c.type === 'ethernet');
+    const desktop = !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+    if (!wired && !(desktop && !(c && c.type === 'cellular'))) return;
+  }
+  prefetched = true;
+  const get = (u) => fetch(new URL(u, location.href).href, { mode: 'cors', credentials: 'omit', priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
+  get(MP.model); get(`${MP.wasm}/vision_wasm_internal.wasm`); get(`${MP.wasm}/vision_wasm_internal.js`);
+}
+
 // 카메라를 쓸 수 있는 환경인지 미리 확인한다(권한 창을 띄우기 전에 알 수 있는 것만).
 // 반환: { ok } 또는 { ok:false, reason:'insecure'|'embedded'|'unsupported' }
 export function cameraSupport() {
@@ -253,6 +271,7 @@ export class HandTracker {
     } else {
       const sup = cameraSupport();
       if (!sup.ok) throw fail('camera', { name: sup.reason, message: sup.reason });
+      prefetchTracking(); // 권한을 묻는 동안 인식 파일을 받기 시작
       try {
         let stream;
         const want = { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } };

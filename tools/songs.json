@@ -10,7 +10,7 @@
    "ko": "Claude 자작곡 · 일렉트로 팝"
   },
   "file": "assets/music/warmup.mp3",
-  "jacket": "assets/img/jk_warmup.jpg",
+  "jacket": "assets/img/jk_warmup.webp",
   "bpmHint": 100,
   "exact": {
    "bpm": 100,
@@ -28,7 +28,7 @@
    "ko": "VARCO Sound · 일렉트로 팝"
   },
   "file": "assets/music/arcade_groove_1.mp3",
-  "jacket": "assets/img/jk_arcade1.jpg",
+  "jacket": "assets/img/jk_arcade1.webp",
   "bpmHint": 100
  },
  {
@@ -42,7 +42,7 @@
    "ko": "VARCO Sound · 일렉트로 팝"
   },
   "file": "assets/music/arcade_groove_2.mp3",
-  "jacket": "assets/img/jk_arcade2.jpg",
+  "jacket": "assets/img/jk_arcade2.webp",
   "bpmHint": 100
  },
  {
@@ -56,7 +56,7 @@
    "ko": "VARCO Sound · 퓨처 펑크 하우스"
   },
   "file": "assets/music/neon_city_groove_1.mp3",
-  "jacket": "assets/img/jk_city1.jpg",
+  "jacket": "assets/img/jk_city1.webp",
   "bpmHint": 124
  },
  {
@@ -70,7 +70,7 @@
    "ko": "VARCO Sound · 퓨처 펑크 하우스"
   },
   "file": "assets/music/neon_city_groove_2.mp3",
-  "jacket": "assets/img/jk_city2.jpg",
+  "jacket": "assets/img/jk_city2.webp",
   "bpmHint": 124
  },
  {
@@ -84,7 +84,7 @@
    "ko": "Claude 자작곡 · 신스웨이브 하우스"
   },
   "file": "assets/music/neon.mp3",
-  "jacket": "assets/img/jk_neon.jpg",
+  "jacket": "assets/img/jk_neon.webp",
   "bpmHint": 126,
   "exact": {
    "bpm": 126,

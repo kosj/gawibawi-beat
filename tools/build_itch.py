@@ -69,7 +69,7 @@ def main():
         for rel in files:
             full = os.path.join(ROOT, rel)
             # mp3·jpg·png는 이미 압축된 형식이라 그대로 저장한다(다시 압축해도 작아지지 않는다)
-            method = zipfile.ZIP_STORED if rel.lower().endswith(('.mp3', '.jpg', '.jpeg', '.png')) else zipfile.ZIP_DEFLATED
+            method = zipfile.ZIP_STORED if rel.lower().endswith(('.mp3', '.jpg', '.jpeg', '.png', '.webp', '.woff')) else zipfile.ZIP_DEFLATED
             z.write(full, rel, compress_type=method)
 
     print('만든 파일: %s' % os.path.relpath(OUT, ROOT))

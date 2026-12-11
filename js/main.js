@@ -2,7 +2,7 @@
 import { SONGS } from './songs-data.js';
 import { analyze, toMono } from './analyzer.js';
 import { buildChart, DIFFS, GESTURES, SCORE, rankOf, PRECISE_INPUT_SCALE } from './chart.js';
-import { HandTracker, LaneInput, HAND_LINKS, cameraSupport } from './gesture.js';
+import { HandTracker, LaneInput, HAND_LINKS, cameraSupport, prefetchTracking } from './gesture.js';
 import { AudioEngine } from './audio.js';
 import { t as tr, loc, both, getLang, setLang, applyDom } from './i18n.js'; // tr: 번역(지역 변수 t와 겹치지 않게)
 
@@ -40,9 +40,9 @@ window.__audio = audio; window.__input = input; // 테스트용
 // ───────────────────────── 이미지
 const IMG = {};
 for (const n of ['hand_rock', 'hand_scissors', 'hand_paper', 'mascot_idle', 'mascot_happy', 'mascot_sad']) {
-  IMG[n] = new Image(); IMG[n].src = `assets/img/${n}.png`;
+  IMG[n] = new Image(); IMG[n].src = `assets/img/${n}.webp`;
 }
-IMG.bg = new Image(); IMG.bg.src = 'assets/img/bg_stage.jpg';
+IMG.bg = new Image(); IMG.bg.src = 'assets/img/bg_stage.webp';
 const ok = (im) => im && im.complete && im.naturalWidth > 0;
 
 // ───────────────────────── 화면·레이아웃
@@ -143,7 +143,7 @@ async function initSongs() {
       .then((r) => r.ok && !(r.headers.get('content-type') || '').includes('text/html')).catch(() => false);
     if (there) S.songs.push({ ...s, charts: {} });
   }
-  S.songs.push({ id: 'custom', title: both('song.custom.title'), artist: both('song.custom.artist'), jacket: 'assets/img/jk_custom.jpg', custom: true, charts: {} });
+  S.songs.push({ id: 'custom', title: both('song.custom.title'), artist: both('song.custom.artist'), jacket: 'assets/img/jk_custom.webp', custom: true, charts: {} });
   renderSongs();
 }
 function renderSongs() {
@@ -170,18 +170,17 @@ async function selectSong(i) {
 }
 // 미리듣기: 곡의 1/3쯤 되는 마디 첫 박부터 12초. 빠르게 넘겨 보면 마지막 곡만 재생한다.
 let previewTok = 0;
-async function startPreview() {
+// 곡 전체를 디코딩하면 곡 하나가 40~60MB라, 미리듣기는 오디오 요소로 흘려 듣고(디코딩 없음)
+// 한 곡에 2.5초 넘게 머물면 그 곡만 미리 디코딩해 둔다(시작 대기 줄이기). 다른 곡의 디코딩 결과는 버린다.
+let warmTimer = 0;
+function startPreview() {
   const s = S.songs[S.songIdx], tok = ++previewTok;
+  clearTimeout(warmTimer);
   if (!s || (s.custom && !s.fileData) || AUTO) { audio.stopPreview(); return; }
-  try {
-    if (!s.buffer) {
-      const ab = s.fileData || await (await fetch(s.file)).arrayBuffer();
-      const buf = await audio.decode(ab.slice(0));
-      if (!s.buffer) s.buffer = buf;
-    }
-  } catch (e) { return; }
-  if (tok !== previewTok || S.screen !== 'select') return;
-  const an = s.analysis, dur = s.buffer.duration;
+  if (S.screen !== 'select') return;
+  const an = s.analysis, dur = an ? an.duration : 0;
+  if (s.custom && !s.blobUrl) s.blobUrl = URL.createObjectURL(new Blob([s.fileData]));
+  warmTimer = setTimeout(() => { if (tok === previewTok && S.screen === 'select') warmSong(s); }, 2500);
   let off = dur * 0.33;
   if (an && an.beats && an.beats.length) {
     const b = an.beats, db = an.downbeat || 0;
@@ -189,7 +188,22 @@ async function startPreview() {
     while (k > 0 && (k - db) % 4 !== 0) k--;
     off = b[k];
   }
-  audio.preview(s.buffer, Math.max(0, Math.min(off, dur - 13)));
+  audio.preview(s.custom ? s.blobUrl : s.file, Math.max(0, Math.min(off, dur - 13)));
+}
+// 지금 곡(과 플레이 중인 곡)만 디코딩된 음원을 남긴다
+function keepOnly(s) {
+  for (const o of S.songs) if (o !== s && o.buffer && !(S.play && S.play.song === o)) o.buffer = null;
+}
+let warming = null;
+async function warmSong(s) {
+  if (s.buffer || warming) return;
+  warming = s;
+  try {
+    const ab = s.fileData || await (await fetch(s.file)).arrayBuffer();
+    const buf = await audio.decode(ab.slice(0));
+    if (!s.buffer) s.buffer = buf;
+    keepOnly(S.songs[S.songIdx]);
+  } catch (e) {} finally { warming = null; }
 }
 function renderDetail() {
   const s = S.songs[S.songIdx]; if (!s) return;
@@ -214,6 +228,7 @@ function renderDetail() {
 const fmtTime = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 async function ensureSong(s) {
+  keepOnly(s);
   if (!s.buffer) {
     toast(tr('toast.loading'), 0);
     const ab = s.fileData || await (await fetch(s.file)).arrayBuffer();
@@ -240,6 +255,7 @@ $('#file').addEventListener('change', async (e) => {
   const s = S.songs.find((x) => x.custom);
   s.fileData = await f.arrayBuffer();
   s.title = f.name.replace(/\.[^.]+$/, ''); s.artist = both('song.custom.mine');
+  if (s.blobUrl) { URL.revokeObjectURL(s.blobUrl); s.blobUrl = null; }
   s.id = 'custom:' + f.name; s.buffer = null; s.analysis = null; s.charts = {}; s.charts1 = {}; s.stats = null; s.stats1 = null;
   renderSongs();
   try {
@@ -807,7 +823,7 @@ function showResult() {
   $('#r-prev').textContent = newRec && prev ? tr('res.prev', { d: '+' + (sc - prev.score).toLocaleString() }) : '';
   $('#r-song').textContent = `${loc(P.song.title)} · ${P.D.label} Lv.${P.chart.level}${P.one ? tr('res.one') : ''}`;
   $('#r-rank').textContent = rank;
-  $('#r-masc').src = `assets/img/mascot_${clear ? 'happy' : 'sad'}.png`;
+  $('#r-masc').src = `assets/img/mascot_${clear ? 'happy' : 'sad'}.webp`;
   $('#r-p').textContent = P.counts.perfect; $('#r-g').textContent = P.counts.great; $('#r-o').textContent = P.counts.good; $('#r-m').textContent = P.counts.miss;
   const mean = P.errs.length ? P.errs.reduce((a, b) => a + b, 0) / P.errs.length : 0;
   const ms = Math.round(mean * 1000);
@@ -943,7 +959,7 @@ async function startCalib(mode) {
 let cheerTried = false;
 const click = (id, fn) => $(id).addEventListener('click', () => {
   audio.ensure(); audio.ui();
-  if (!cheerTried) { cheerTried = true; audio.loadSample('cheer', 'assets/sfx/cheer.wav'); loadVoices(); } // VARCO 환호 효과음·아나운서 음성
+  if (!cheerTried) { cheerTried = true; audio.loadSample('cheer', 'assets/sfx/cheer.mp3'); loadVoices(); } // VARCO 환호 효과음·아나운서 음성
   fn();
 });
 const toSelect = (mode) => { S.mode = mode; renderDetail(); show('select'); startPreview(); };
@@ -1520,6 +1536,12 @@ initSongs().then(() => { if (Q.get('mode') === 'touch') toSelect('touch'); });
     const w = $('#title-warn'); w.hidden = false; w.querySelector('span').innerHTML = '📷 ' + camHelp(sup.reason);
     $('#title-note').hidden = true;
     showNewTab($('#title-newtab'), sup.reason === 'embedded');
+  } else if (!AUTO) {
+    // 첫 화면에서 3초쯤 지나면(와이파이·데스크톱일 때만) 손 인식 파일을 미리 받아 둔다. 터치 모드를 골랐으면 받지 않는다
+    setTimeout(() => {
+      const go = () => { if (S.mode !== 'touch' && !tracker) prefetchTracking(true); };
+      if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go();
+    }, 3000);
   }
 }
 // iframe 안에서는 화면을 눌러야 키보드 입력이 게임으로 들어온다

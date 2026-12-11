@@ -17,8 +17,8 @@ If you self-host them (see `window.RPB_MEDIAPIPE` in the README), keep the Apach
 
 | Font | Author | License | File |
 |---|---|---|---|
-| Jua | The Jua Project Authors (Woowahan Brothers) | SIL Open Font License 1.1 | `jua.woff` (original TTF repackaged as WOFF; no Reserved Font Name, so the name may be kept) |
-| Black Han Sans | The Black Han Sans Project Authors (Zess Type) | SIL Open Font License 1.1 | `black-han-sans.woff` (same as above) |
+| Jua | The Jua Project Authors (Woowahan Brothers) | SIL Open Font License 1.1 | `full/jua.woff` (original TTF repackaged as WOFF) and `jua.woff` (subset to the characters the game shows, made by `tools/subset_fonts.py`). No Reserved Font Name, so modified versions may keep the name |
+| Black Han Sans | The Black Han Sans Project Authors (Zess Type) | SIL Open Font License 1.1 | `full/black-han-sans.woff` and `black-han-sans.woff` (same as above) |
 | Russo One | Jovanny Lemonad | SIL Open Font License 1.1, Reserved Font Name "Russo" | `RussoOne-Regular.ttf` (original file, unmodified) |
 
 Full license text: `assets/fonts/OFL.txt`. The fonts are not sold on their own.
@@ -29,7 +29,7 @@ Full license text: `assets/fonts/OFL.txt`. The fonts are not sold on their own.
 |---|---|
 | Images in `assets/img/` (stage background, hand icons, mascot, song jackets, self-test photo) and the itch.io cover/banner art | VARCO (image generation) |
 | Music: "Arcade Groove Adventure I & II", "Neon City Groove I & II" (`assets/music/arcade_*`, `neon_city_*`) | VARCO Sound (music generation) |
-| Crowd cheer (`assets/sfx/cheer.wav`) | VARCO Sound (sound effects) |
+| Crowd cheer (`assets/sfx/cheer.mp3`, re-encoded from the generated WAV) | VARCO Sound (sound effects) |
 | Announcer voice lines (`assets/voice/`, if present) | VARCO Sound (text to speech) |
 
 The person in `assets/img/selftest_hands.jpg` is AI-generated, not a real person.

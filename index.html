@@ -23,12 +23,15 @@
 /* 글꼴은 게임과 함께 배포한다(SIL OFL 1.1, assets/fonts/OFL.txt) — 외부 글꼴 서버가 막힌 곳에서도 같은 모습 */
 @font-face{font-family:"Jua";src:url(assets/fonts/jua.woff) format("woff");font-display:swap}
 @font-face{font-family:"Black Han Sans";src:url(assets/fonts/black-han-sans.woff) format("woff");font-display:swap}
+/* 위 두 글꼴은 화면 문구에 쓰인 글자만 남긴 작은 파일(tools/subset_fonts.py). 거기 없는 한글(사용자가 고른 곡 이름 등)이 나올 때만 전체 글꼴을 받는다 */
+@font-face{font-family:"Jua Full";src:url(assets/fonts/full/jua.woff) format("woff");font-display:swap;unicode-range:U+1100-11FF,U+3130-318F,U+AC00-D7A3}
+@font-face{font-family:"Black Han Sans Full";src:url(assets/fonts/full/black-han-sans.woff) format("woff");font-display:swap;unicode-range:U+1100-11FF,U+3130-318F,U+AC00-D7A3}
 @font-face{font-family:"Russo One";src:url(assets/fonts/RussoOne-Regular.ttf) format("truetype");font-display:swap} /* 예약 이름(Russo)이 있어 원본 파일을 고치지 않고 그대로 쓴다 */
 /* 네온 아케이드 무대: 짙은 남색 바탕에 마젠타·시안·노랑 3색(=가위바위보 색) 포인트 */
 :root{
   --bg:#0b0720; --panel:rgba(22,12,52,.92); --line:rgba(255,255,255,.14);
   --ink:#fff; --dim:#b9b0d9; --rock:#ff5c7a; --scissors:#ffd23f; --paper:#35e0ff; --violet:#8b5cff; --pink:#ff3fa4;
-  --disp:"Black Han Sans","Jua",sans-serif; --ui:"Jua","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --num:"Russo One","Black Han Sans",sans-serif;
+  --disp:"Black Han Sans","Black Han Sans Full","Jua",sans-serif; --ui:"Jua","Jua Full","Apple SD Gothic Neo","Malgun Gothic",sans-serif; --num:"Russo One","Black Han Sans",sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -85,10 +88,10 @@ html[lang=en] #scr-title .logo{font-size:clamp(40px,10.5vmin,108px);text-align:c
   <h1 class="logo" data-i18n-html="logo">Gawibawi <b>Beat!</b></h1>
   <div class="sub" data-i18n="title.sub">Webcam rhythm game — hit the beat with rock, paper, scissors</div>
   <div class="trio">
-    <img src="assets/img/hand_rock.png" alt="Rock" data-i18n-alt="alt.rock">
-    <img src="assets/img/mascot_idle.png" alt="Mascot" data-i18n-alt="alt.mascot">
-    <img src="assets/img/hand_scissors.png" alt="Scissors" data-i18n-alt="alt.scissors">
-    <img src="assets/img/hand_paper.png" alt="Paper" data-i18n-alt="alt.paper">
+    <img src="assets/img/hand_rock.webp" alt="Rock" data-i18n-alt="alt.rock">
+    <img src="assets/img/mascot_idle.webp" alt="Mascot" data-i18n-alt="alt.mascot">
+    <img src="assets/img/hand_scissors.webp" alt="Scissors" data-i18n-alt="alt.scissors">
+    <img src="assets/img/hand_paper.webp" alt="Paper" data-i18n-alt="alt.paper">
   </div>
   <div class="row">
     <button class="btn" id="btn-cam" data-i18n="title.cam">📷 Play with Camera</button>
@@ -213,9 +216,9 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
     <h3 id="ready-title">Check Your Moves</h3>
     <div class="tiny" id="ready-tip"></div>
     <div id="checks">
-      <div class="chk" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt=""><span data-i18n="g.R">Rock</span><kbd>A · J</kbd></div>
-      <div class="chk" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt=""><span data-i18n="g.S">Scissors</span><kbd>S · K</kbd></div>
-      <div class="chk" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt=""><span data-i18n="g.P">Paper</span><kbd>D · L</kbd></div>
+      <div class="chk" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.webp" alt=""><span data-i18n="g.R">Rock</span><kbd>A · J</kbd></div>
+      <div class="chk" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.webp" alt=""><span data-i18n="g.S">Scissors</span><kbd>S · K</kbd></div>
+      <div class="chk" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.webp" alt=""><span data-i18n="g.P">Paper</span><kbd>D · L</kbd></div>
     </div>
     <div class="tiny" id="ready-status" style="color:#fff;min-height:1.5em"></div>
     <div id="ready-bar"><i></i></div>
@@ -244,14 +247,14 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
   <button id="btn-pause" aria-label="Pause" data-i18n-aria="pause.aria">❚❚</button>
   <div id="pad">
     <div class="side" data-lane="0">
-      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="Rock" data-i18n-alt="alt.rock"><kbd>A</kbd></button>
-      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>S</kbd></button>
-      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="Paper" data-i18n-alt="alt.paper"><kbd>D</kbd></button>
+      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.webp" alt="Rock" data-i18n-alt="alt.rock"><kbd>A</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.webp" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>S</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.webp" alt="Paper" data-i18n-alt="alt.paper"><kbd>D</kbd></button>
     </div>
     <div class="side" data-lane="1">
-      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.png" alt="Rock" data-i18n-alt="alt.rock"><kbd>J</kbd></button>
-      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.png" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>K</kbd></button>
-      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.png" alt="Paper" data-i18n-alt="alt.paper"><kbd>L</kbd></button>
+      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.webp" alt="Rock" data-i18n-alt="alt.rock"><kbd>J</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.webp" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>K</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.webp" alt="Paper" data-i18n-alt="alt.paper"><kbd>L</kbd></button>
     </div>
   </div>
 </div>
@@ -306,7 +309,7 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
   <div class="panel">
     <div id="r-banner"></div>
     <div class="tiny" id="r-song"></div>
-    <div id="r-top"><div id="r-rank">A</div><img id="r-masc" src="assets/img/mascot_happy.png" alt=""></div>
+    <div id="r-top"><div id="r-rank">A</div><img id="r-masc" src="assets/img/mascot_happy.webp" alt=""></div>
     <div id="r-score">0</div>
     <div id="r-badges"><span class="badge fc" id="r-fc" hidden>FULL COMBO</span><span class="badge ap" id="r-ap" hidden>ALL PERFECT</span><span class="badge nr" id="r-nr" hidden data-i18n="res.newrec">NEW RECORD</span></div>
     <div class="tiny" id="r-prev"></div>

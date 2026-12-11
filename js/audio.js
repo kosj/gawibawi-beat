@@ -172,23 +172,38 @@ export class AudioEngine {
     m.linearRampToValueAtTime(this.musicVol, now + b.duration + 0.2);
     return true;
   }
-  // 곡 선택 화면 미리듣기: 페이드 인 → 12초 → 페이드 아웃 → 반복
-  preview(buffer, offset) {
-    this.ensure(); this.stopPreview(0.15);
-    const len = Math.min(12, buffer.duration - offset);
-    if (len < 2) return;
-    const s = this.ctx.createBufferSource(), g = this.ctx.createGain(), t = this.ctx.currentTime + 0.05;
-    s.buffer = buffer;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + 0.8);
-    g.gain.setValueAtTime(0.7, t + len - 1.2); g.gain.linearRampToValueAtTime(0.0001, t + len);
-    s.connect(g); g.connect(this.music); s.start(t, offset, len);
-    const pv = this.pv = { s, g, buffer, offset };
-    s.onended = () => { if (this.pv === pv) this.preview(buffer, offset); };
+  // 곡 선택 화면 미리듣기: 오디오 요소로 흘려 재생(곡 전체를 디코딩하지 않아 메모리를 거의 안 쓴다).
+  // 페이드 인 → 12초 → 페이드 아웃 → 처음부터 반복. 소리는 음악 볼륨(music)을 거친다.
+  preview(url, offset, len = 12) {
+    this.ensure();
+    if (!this.pvEl) {
+      const el = this.pvEl = new Audio(); el.preload = 'metadata'; el.crossOrigin = 'anonymous';
+      this.pvGain = this.ctx.createGain(); this.pvGain.gain.value = 0.0001;
+      this.ctx.createMediaElementSource(el).connect(this.pvGain); this.pvGain.connect(this.music);
+    }
+    this.stopPreview(0.12, true);
+    const el = this.pvEl, g = this.pvGain.gain, tok = ++this.pvTok;
+    this.pv = { url, offset };
+    const begin = () => {
+      if (this.pvTok !== tok) return;
+      try { el.currentTime = offset; } catch (e) {}
+      el.play().then(() => {
+        if (this.pvTok !== tok) return;
+        const t = this.ctx.currentTime, l = Math.max(2, Math.min(len, (el.duration || 1e9) - offset));
+        g.cancelScheduledValues(t); g.setValueAtTime(0.0001, t); g.exponentialRampToValueAtTime(0.7, t + 0.8);
+        g.setValueAtTime(0.7, t + l - 1.2); g.linearRampToValueAtTime(0.0001, t + l);
+        clearTimeout(this.pvTimer); this.pvTimer = setTimeout(begin, l * 1000 + 60);
+      }).catch(() => {});
+    };
+    if (this.pvUrl !== url) { this.pvUrl = url; el.src = url; el.addEventListener('loadedmetadata', begin, { once: true }); }
+    else begin();
   }
-  stopPreview(fade = 0.3) {
-    const pv = this.pv; if (!pv) return; this.pv = null;
-    const t = this.ctx.currentTime;
-    try { pv.g.gain.cancelScheduledValues(t); pv.g.gain.setValueAtTime(pv.g.gain.value, t); pv.g.gain.linearRampToValueAtTime(0.0001, t + fade); pv.s.stop(t + fade + 0.02); } catch (e) {}
+  stopPreview(fade = 0.3, keepEl = false) {
+    this.pvTok = (this.pvTok || 0) + 1; clearTimeout(this.pvTimer);
+    if (!this.pv) return; this.pv = null;
+    const t = this.ctx.currentTime, g = this.pvGain.gain, el = this.pvEl;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0.0001, t + fade);
+    if (!keepEl) setTimeout(() => { if (!this.pv) el.pause(); }, fade * 1000 + 40);
   }
   fanfare(good) {
     const seq = good ? [0, 4, 7, 12, 16, 19, 24] : [0, 3, 7, 3, 0];
