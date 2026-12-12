@@ -7,7 +7,7 @@
 
 | 파일 | 올리는 곳 | 비고 |
 |---|---|---|
-| `cover_630x500.gif` | Edit game → **Cover image**(움직이는 표지) | 2초 반복 GIF, 2.1MB(3MB 제한 안). 목록에서는 마우스를 올리면 움직인다. `python3 tools/itch_cover_gif.py`로 다시 만듦 |
+| `cover_630x500.gif` | Edit game → **Cover image**(움직이는 표지) | 2초 반복 GIF, 2.1MB(3MB 제한 안). `python3 tools/itch_cover_gif.py`로 다시 만듦 |
 | `cover_1260x1000.png` | 정지 표지를 쓸 때 Cover image | 권장 630×500의 2배(같은 비율, 고해상도 화면에서 선명). 작은 판 `cover_630x500.png`도 있음 |
 | `screenshots/00_gameplay.gif` | Edit game → **Screenshots** 맨 앞 | 4초 플레이 움짤(480px, 2.5MB — 스크린샷 3MB 제한 안) |
 | `screenshots/01~07*.jpg` | Edit game → **Screenshots** | 최신 버전 실제 화면(타이틀·곡 선택·PERFECT 연속·50콤보·ALL PERFECT·결과·폰 세로) |
