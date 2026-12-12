@@ -1,5 +1,5 @@
 # itch.io 페이지 그림을 게임 에셋으로 합성한다.  사용법: python3 tools/itch_cover.py  (Pillow 필요)
-# 표지 630x500(+2배 1260x1000), 배너 960x300(+2배 1920x600), 페이지 배경 1920x1080, 게임 실행 전 배경(Embed BG) 1920x1080
+# 표지 630x500(+2배 1260x1000), 배너 960x300(+2배 1920x600), 페이지 배경 1920x1080, 게임 실행 전 배경(Embed BG) 960x600(임베드 크기와 같게)
 # 영어판(기본) / 한국어판: *_ko
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -163,9 +163,11 @@ def make_page_bg():
     save(bg, 'page_bg_1920x1080.jpg', jpg=True)
 
 
-def make_embed_bg(L):
-    # 게임 실행 전 화면(Click to play의 배경, 테마의 Embed BG): 가운데에 itch.io 실행 버튼이 올라온다 → 가운데는 비운다
-    W, H = 1920, 1080
+def make_embed_bg(L, out_size=None):
+    # 게임 실행 전 화면(Click to play의 배경, 테마의 Embed BG): 가운데에 itch.io 실행 버튼이 올라온다 → 가운데는 비운다.
+    # itch.io는 이 그림을 원래 크기로 깔기 때문에, 임베드 크기(Viewport dimensions)와 똑같이 만든다(960x600).
+    # 1920x1200(16:10)으로 그린 뒤 out_size로 줄인다.
+    W, H = 1920, 1200
     bg = stage(W, H, 0.5, 110)
     spot = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(spot).ellipse((W * 0.3, H * 0.35, W * 0.7, H * 0.8), fill=(255, 90, 200, 60))
@@ -173,12 +175,14 @@ def make_embed_bg(L):
     title(bg, L['name'], W // 2, 70, L['banner_size'] * 2, L['banner_sub'], 46, L['tf'], L['sf'])
     glow_paste(bg, sprite('mascot_happy', 360), (W // 2 - 180, H - 400), (255, 63, 164, 255), 26)
     for name, (x, y), col, sz in (
-        ('hand_rock', (150, 560), (255, 92, 122, 255), 300),
-        ('hand_paper', (W - 470, 400), (53, 224, 255, 255), 260),
-        ('hand_scissors', (W - 400, 700), (255, 210, 63, 255), 260),
+        ('hand_rock', (150, 640), (255, 92, 122, 255), 300),
+        ('hand_paper', (W - 470, 450), (53, 224, 255, 255), 260),
+        ('hand_scissors', (W - 400, 800), (255, 210, 63, 255), 260),
     ):
         glow_paste(bg, sprite(name, sz), (x, y), col, 22)
-    save(bg, 'embed_bg_1920x1080%s.jpg' % L['suffix'], jpg=True)
+    if out_size:
+        bg = bg.resize(out_size, Image.LANCZOS)
+    save(bg, 'embed_bg_%dx%d%s.jpg' % (bg.width, bg.height, L['suffix']), jpg=True)
 
 
 if __name__ == '__main__':
@@ -186,5 +190,5 @@ if __name__ == '__main__':
         for k in (1, 2):
             make_cover(L, k)
             make_banner(L, k)
-        make_embed_bg(L)
+        make_embed_bg(L, (960, 600))
     make_page_bg()

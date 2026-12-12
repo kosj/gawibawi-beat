@@ -12,7 +12,7 @@
 | `screenshots/01~07*.jpg` | Edit game → **Screenshots** | 최신 버전 실제 화면(타이틀·곡 선택·PERFECT 연속·50콤보·ALL PERFECT·결과·폰 세로) |
 | `banner_1920x600.png` | Edit theme → **Banner** | 페이지 맨 위 로고(제목 대신 표시). 표시 폭 최대 960~1200px의 2배. 작은 판 `banner_960x300.png` |
 | `page_bg_1920x1080.jpg` | Edit theme → **Background** | 본문 칸 양옆·위로 보이는 무대. 아래로 갈수록 배경색에 녹아듦 |
-| `embed_bg_1920x1080.jpg` | Edit theme → **Embed BG**(게임 실행 전 화면) | 가운데(실행 버튼 자리)는 비워 둠 |
+| `embed_bg_960x600.jpg` | Edit theme → **Embed BG**(게임 실행 전 화면) | 임베드 크기(960×600)와 똑같이 — 원래 크기로 깔리므로 더 크면 화면 밖으로 넘친다. 가운데(실행 버튼 자리)는 비워 둠 |
 | `*_ko.*`, `screenshots_ko/` | 한국어 페이지를 따로 만들 때 | |
 
 그림은 `python3 tools/itch_cover.py`(표지·배너·배경), 스크린샷은 자동 연주로 찍었습니다(`?auto=1`).
@@ -117,7 +117,7 @@ itch.io는 게임을 iframe 안에 띄웁니다. 브라우저나 itch 설정에 
 |---|---|---|
 | Banner | `banner_1920x600.png` | Align **Center** |
 | Background | `page_bg_1920x1080.jpg` | Repeat **No repeat**, Align **Center**(위쪽 기준이 있으면 Top), **Fixed** 체크, 크기 옵션이 있으면 **Cover** |
-| Embed BG | `embed_bg_1920x1080.jpg` | 게임 실행 전 화면 배경 |
+| Embed BG | `embed_bg_960x600.jpg` | 게임 실행 전 화면 배경(임베드 크기를 바꾸면 그림도 같은 크기로: `python3 tools/itch_cover.py`) |
 
 **Other**: 그림자 옵션이 보이면 **Glow**(분홍)나 Outline 중 취향대로. 저장 전 오른쪽 위 미리보기로 폰 폭에서도 확인하세요.
 
