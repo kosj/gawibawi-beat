@@ -89,7 +89,7 @@ itch.io는 게임을 iframe 안에 띄웁니다. 브라우저나 itch 설정에 
 
 | 항목 | 값 |
 |---|---|
-| Screenshots | **Auto**(게임이 페이지에 들어가 있으면 한 칸 배치로, 스크린샷은 본문 아래) |
+| Screenshots | **Sidebar**(오른쪽 칸에 스크린샷). Auto는 게임이 페이지에 들어가 있으면 Hidden이 되어 스크린샷이 안 보인다 |
 
 **Colors**
 
