@@ -1456,12 +1456,21 @@ function drawFps(dt) {
   if (fpsT <= 0) {
     fpsT = 0.5;
     fpsTxt = `${Math.round(1 / frameAvg)} FPS · ${DPR.toFixed(2)}x`;
-    if (tracker && S.mode === 'camera') fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate}`;
+    if (tracker && S.mode === 'camera') {
+      const f = tracker.frame, v = tracker.video;
+      fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate}`;
+      fpsTxt += `\nhands ${tracker.detections}/${tracker.frames} · cam ${v ? v.videoWidth + 'x' + v.videoHeight : '-'} → ${f ? f.width + 'x' + f.height : '-'}`;
+      if (tracker.lastError) fpsTxt += `\nerr ${String(tracker.lastError).slice(0, 48)}`;
+    }
   }
+  // 줄을 나눠 그린다(폰 화면 폭에 맞게): 1줄 FPS·인식 속도, 2줄 손 찾은 횟수·카메라 크기, 3줄 마지막 오류
   ctx.font = '12px monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-  const y = H - (S.mode === 'camera' && tracker ? 46 : 8);
-  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(6, y - 16, ctx.measureText(fpsTxt).width + 8, 18);
-  ctx.fillStyle = '#5dffa9'; ctx.fillText(fpsTxt, 10, y);
+  const lines = fpsTxt.split('\n').flatMap((l) => (ctx.measureText(l).width > W - 20 ? l.split(' · ') : [l]));
+  let y = H - (S.mode === 'camera' && tracker ? 46 : 8) - (lines.length - 1) * 16;
+  for (const l of lines) {
+    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(6, y - 15, ctx.measureText(l).width + 8, 17);
+    ctx.fillStyle = '#5dffa9'; ctx.fillText(l, 10, y); y += 16;
+  }
 }
 function frame(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016); lastTs = ts;

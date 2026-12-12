@@ -12,17 +12,15 @@ const MP = Object.assign({
 
 // 손 인식 파일(모델 약 7.5MB, wasm 약 9MB)을 미리 받아 브라우저 캐시에 넣어 둔다. 나중에 인식기가 같은 주소를 받을 때 캐시에서 바로 읽는다.
 // - 카메라 시작 때: 권한 창·카메라 켜기와 동시에 받기 시작(기다리는 시간이 겹친다)
-// - 첫 화면에서: 와이파이·유선이거나 데스크톱이고 데이터 절약 모드가 아닐 때만(idle=true)
+// - 첫 화면에서 3초 뒤(idle=true). 둘 다 데스크톱에서, 데이터 절약 모드가 아닐 때만
 let prefetched = false;
 export function prefetchTracking(idle = false) {
   if (prefetched || MP.videoUrl) return;
   const c = navigator.connection;
   if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))) return;
-  if (idle) {
-    const wired = c && (c.type === 'wifi' || c.type === 'ethernet');
-    const desktop = !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
-    if (!wired && !(desktop && !(c && c.type === 'cellular'))) return;
-  }
+  // 휴대폰·태블릿은 하지 않는다: 브라우저에 따라 미리 받기와 인식기의 받기가 겹쳐 같은 파일을 두 번 받을 수 있다(데이터·메모리 낭비)
+  const desktop = !/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform || ''));
+  if (!desktop || (c && c.type === 'cellular')) return;
   prefetched = true;
   const get = (u) => fetch(new URL(u, location.href).href, { mode: 'cors', credentials: 'omit', priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
   get(MP.model); get(`${MP.wasm}/vision_wasm_internal.wasm`); get(`${MP.wasm}/vision_wasm_internal.js`);
@@ -122,7 +120,7 @@ export class HandTracker {
     this._prevExt = [null, null];
     this._prevHand = [null, null]; // 레인별 직전 프레임 {r: 비율들, capT}
     this._lastT = 0;
-    this.maxSide = 640;    // 인식에 넘길 프레임의 긴 변(인식이 느린 기기는 480으로 줄인다)
+    this.maxSide = 640;    // 인식에 넘길 프레임의 긴 변
     this._frameCap = 0;    // 가장 최근에 옮긴 카메라 프레임의 촬영 시각 추정
     this._sentSeq = 0;     // 워커로 보낸 마지막 프레임 번호
     this.frames = 0;       // 처리한 프레임 수
@@ -232,11 +230,9 @@ export class HandTracker {
   }
   // 새 카메라 프레임을 한 번만 캔버스로 옮긴다. 화면 표시(main.js)와 손 인식이 이 캔버스를 같이 쓴다.
   // (영상을 화면에 직접 매 프레임 그리면 기기에 따라 프레임마다 색 변환이 일어나 무척 느리다)
-  // 인식이 느리면(한 장 50ms 넘게) 프레임을 480px로 줄여 옮기기·전처리 비용을 덜고, 빨라지면 되돌린다
-  _adaptSize() {
-    if (this.maxSide === 640 && this.detectMs > 50 && this.framesSince > 20) this.maxSide = 480;
-    else if (this.maxSide === 480 && this.detectMs < 28) this.maxSide = 640;
-  }
+  // (예전에는 인식이 느린 기기에서 프레임을 480px로 줄였는데, 폰을 손에 들고 찍으면 손이 작게 잡혀
+  //  손을 못 찾는 일이 생겨 없앴다. 프레임은 늘 긴 변 640px)
+  _adaptSize() {}
   _grabFrame() {
     const [fw, fh] = this._frameSize();
     this.frame = this._source(this.video, fw, fh, 'frame');
