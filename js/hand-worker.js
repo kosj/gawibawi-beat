@@ -3,19 +3,24 @@
 // 인식이 오래 걸려도(특히 CPU 방식) 게임 화면은 멈추지 않는다.
 //
 // 메시지(메인 → 워커)          응답(워커 → 메인)
-//   {id, op:'init', ...}        {id, ok, delegate} | {id, error, stage}
+//   {id, op:'init', ...}        {id, ok, delegate, model} | {id, error, stage}   (model 을 못 쓰면 fallback 모델로)
 //   {id, op:'selftest', bitmap} {id, ok:true|false}
 //   {id, op:'delegate', value}  {id, ok, delegate}
 //   {id, op:'hands', value}     {id, ok}
+//   {id, op:'model', value}     {id, ok, model}       (value: 모델 주소)
 //   {op:'frame', bitmap, capT}  {op:'result', capT, landmarks, worldLandmarks, ms} | {op:'frameError', error}
 
 let mp = null, fileset = null, landmarker = null, cfg = null, delegate = '';
+let loaderJs = ''; // wasm 로더 스크립트 본문(인식기를 새로 만들 때마다 다시 실행해야 한다)
 let lastTs = 0;
 
 const reply = (msg, transfer) => self.postMessage(msg, transfer || []);
 const ts = () => { const t = Math.max(performance.now(), lastTs + 1); lastTs = t; return t; }; // 매번 커지는 시각
 
 function make(d) {
+  // MediaPipe는 인식기를 하나 만들 때마다 전역 ModuleFactory를 쓰고 지운다. 워커에서는 라이브러리가 로더를
+  // 스스로 다시 부르지 못하게 해 두었으므로(아래 init), 두 번째부터(처리 방식·모델 바꾸기, GPU 실패 뒤 CPU) 직접 다시 실행한다.
+  if (!self.ModuleFactory && loaderJs) (0, eval)(loaderJs);
   return mp.HandLandmarker.createFromOptions(fileset, {
     baseOptions: { modelAssetPath: cfg.model, delegate: d },
     runningMode: 'VIDEO',
@@ -36,17 +41,22 @@ async function init(m) {
     if (fileset && fileset.wasmLoaderPath) {
       const r = await fetch(fileset.wasmLoaderPath);
       if (!r.ok) throw new Error('wasm loader ' + r.status);
-      (0, eval)(await r.text());
+      loaderJs = await r.text();
       delete fileset.wasmLoaderPath;
     }
   } catch (e) { return { error: String(e && e.message || e), stage: 'library' }; }
   reply({ op: 'stage', stage: 'model' });
-  try {
-    const first = m.delegate === 'CPU' ? 'CPU' : 'GPU';
-    try { landmarker = await make(first); delegate = first; }
-    catch (e) { if (first === 'CPU') throw e; landmarker = await make('CPU'); delegate = 'CPU'; }
-  } catch (e) { return { error: String(e && e.message || e), stage: 'model' }; }
-  return { ok: true, delegate };
+  // 고른 모델(GPU→CPU 순)로 만들어 보고, 모델 파일을 못 받는 등으로 안 되면 다른 모델로
+  const first = m.delegate === 'CPU' ? 'CPU' : 'GPU';
+  const models = [m.model, m.fallback].filter((x, i, a) => x && a.indexOf(x) === i);
+  let err = null;
+  for (const mdl of models) {
+    cfg.model = mdl;
+    for (const d of first === 'CPU' ? ['CPU'] : ['GPU', 'CPU']) {
+      try { landmarker = await make(d); delegate = d; return { ok: true, delegate, model: mdl }; } catch (e) { err = e; }
+    }
+  }
+  return { error: String(err && err.message || err), stage: 'model' };
 }
 
 async function selfTest(bitmap) {
@@ -72,6 +82,17 @@ async function setDelegate(d) {
   } catch (e) { landmarker = old; return { ok: false, delegate, error: String(e && e.message || e) }; }
 }
 
+async function setModel(url) {
+  if (url === cfg.model) return { ok: false, model: cfg.model };
+  const old = landmarker, oldUrl = cfg.model;
+  landmarker = null; cfg.model = url;
+  try {
+    landmarker = await make(delegate);
+    try { old && old.close && old.close(); } catch (e) {}
+    return { ok: true, model: url };
+  } catch (e) { landmarker = old; cfg.model = oldUrl; return { ok: false, model: oldUrl, error: String(e && e.message || e) }; }
+}
+
 self.onmessage = async (ev) => {
   const m = ev.data;
   if (m.op === 'frame') {
@@ -91,6 +112,7 @@ self.onmessage = async (ev) => {
   if (m.op === 'init') out = await init(m);
   else if (m.op === 'selftest') out = { ok: landmarker ? await selfTest(m.bitmap) : false };
   else if (m.op === 'delegate') out = await setDelegate(m.value);
+  else if (m.op === 'model') out = await setModel(m.value);
   else if (m.op === 'hands') {
     cfg.numHands = m.value;
     try { if (landmarker && landmarker.setOptions) await landmarker.setOptions({ numHands: m.value }); out = { ok: true }; }

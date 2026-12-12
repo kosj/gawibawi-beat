@@ -2,11 +2,14 @@
 // gesture.live 와 같은 방식(웹캠 + MediaPipe 손 랜드마크 + 손가락 펴짐 판정)입니다.
 
 const MP_VERSION = '0.10.14';
-// 기본은 공식 CDN. 직접 호스팅하려면 index.html에서 window.RPB_MEDIAPIPE = { bundle, wasm, model } 로 바꿀 수 있다.
+// 라이브러리는 공식 CDN. 바꾸려면 index.html에서 window.RPB_MEDIAPIPE = { bundle, wasm, model, modelFull } 로 덮어쓴다.
+// 모델: 기본은 게임과 함께 올린 '빠른' 모델(관절 모델만 MediaPipe lite 크기, tools/build_lite_task.py),
+// 설정에서 '정밀'을 고르면 MediaPipe 공식 모델(full). 하나를 못 받으면 다른 하나로 시작한다.
 const MP = Object.assign({
   bundle: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/vision_bundle.mjs`,
   wasm: `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`,
-  model: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+  model: 'assets/models/hand_landmarker_lite.task',
+  modelFull: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
   testImage: 'assets/img/selftest_hands.jpg', // 자가진단용: 손이 분명히 찍힌 사진
 }, globalThis.RPB_MEDIAPIPE || {});
 
@@ -14,7 +17,8 @@ const MP = Object.assign({
 // - 카메라 시작 때: 권한 창·카메라 켜기와 동시에 받기 시작(기다리는 시간이 겹친다)
 // - 첫 화면에서 3초 뒤(idle=true). 둘 다 데스크톱에서, 데이터 절약 모드가 아닐 때만
 let prefetched = false;
-export function prefetchTracking(idle = false) {
+const modelUrl = (kind) => new URL(kind === 'full' ? MP.modelFull : MP.model, location.href).href;
+export function prefetchTracking(idle = false, kind = 'fast') {
   if (prefetched || MP.videoUrl) return;
   const c = navigator.connection;
   if (c && (c.saveData || /(^|-)2g$/.test(c.effectiveType || ''))) return;
@@ -23,7 +27,7 @@ export function prefetchTracking(idle = false) {
   if (!desktop || (c && c.type === 'cellular')) return;
   prefetched = true;
   const get = (u) => fetch(new URL(u, location.href).href, { mode: 'cors', credentials: 'omit', priority: 'low' }).then((r) => r.arrayBuffer()).catch(() => {});
-  get(MP.model); get(`${MP.wasm}/vision_wasm_internal.wasm`); get(`${MP.wasm}/vision_wasm_internal.js`);
+  get(modelUrl(kind)); get(`${MP.wasm}/vision_wasm_internal.wasm`); get(`${MP.wasm}/vision_wasm_internal.js`);
 }
 
 // 카메라를 쓸 수 있는 환경인지 미리 확인한다(권한 창을 띄우기 전에 알 수 있는 것만).
@@ -123,11 +127,13 @@ export class HandTracker {
     this.maxSide = 640;    // 인식에 넘길 프레임의 긴 변
     this._frameCap = 0;    // 가장 최근에 옮긴 카메라 프레임의 촬영 시각 추정
     this._sentSeq = 0;     // 워커로 보낸 마지막 프레임 번호
+    this.frameSeq = 0;     // 지금까지 들어온 카메라 프레임 번호
     this.frames = 0;       // 처리한 프레임 수
     this.lastFrameAt = 0;  // 마지막으로 프레임을 처리한 시각(performance.now)
     this.lastError = '';
     this.delegate = '';
     this.numHands = 2;
+    this.modelKind = 'fast'; // 'fast'(기본, 빠른 모델) | 'full'(공식 정밀 모델) — 실제로 쓰는 모델
     this.detections = 0;   // 현재 처리 방식에서 손이 잡힌 프레임 수
     this.framesSince = 0;  // 현재 처리 방식으로 처리한 프레임 수
     this._soloLane = 0;
@@ -186,9 +192,11 @@ export class HandTracker {
     w.onmessage = (ev) => this._onWorker(ev, onStage);
     w.onerror = (e) => { this.lastError = 'worker: ' + (e.message || 'error'); };
     try {
-      const r = await this._call({ op: 'init', bundle: new URL(MP.bundle, location.href).href, wasm: new URL(MP.wasm, location.href).href, model: new URL(MP.model, location.href).href, delegate: opts.delegate === 'CPU' ? 'CPU' : 'GPU', numHands: this.numHands }, null, 90000);
+      const want = opts.model === 'full' ? 'full' : 'fast', other = want === 'full' ? 'fast' : 'full';
+      const r = await this._call({ op: 'init', bundle: new URL(MP.bundle, location.href).href, wasm: new URL(MP.wasm, location.href).href, model: modelUrl(want), fallback: modelUrl(other), delegate: opts.delegate === 'CPU' ? 'CPU' : 'GPU', numHands: this.numHands }, null, 90000);
       if (!r.ok) throw new Error(r.error || 'init failed');
       this.delegate = r.delegate;
+      this.modelKind = r.model === modelUrl(want) ? want : other;
       onStage('check');
       const [fw, fh] = this._frameSize();
       const test = async () => (img ? (await this._call({ op: 'selftest', bitmap: await this._bitmapOf(img, fw, fh) }, null, 30000)).ok : null);
@@ -228,16 +236,21 @@ export class HandTracker {
     }
     return c;
   }
-  // 새 카메라 프레임을 한 번만 캔버스로 옮긴다. 화면 표시(main.js)와 손 인식이 이 캔버스를 같이 쓴다.
-  // (영상을 화면에 직접 매 프레임 그리면 기기에 따라 프레임마다 색 변환이 일어나 무척 느리다)
+  // 카메라 프레임을 인식기로 보낼 때만 캔버스로 옮긴다(화면 표시는 <video>가 직접 한다).
+  // 예전에는 새 프레임마다 옮겨 화면에도 썼는데, 인식이 그보다 느리면 옮긴 프레임 대부분이 버려졌다.
   // (예전에는 인식이 느린 기기에서 프레임을 480px로 줄였는데, 폰을 손에 들고 찍으면 손이 작게 잡혀
   //  손을 못 찾는 일이 생겨 없앴다. 프레임은 늘 긴 변 640px)
   _adaptSize() {}
   _grabFrame() {
     const [fw, fh] = this._frameSize();
     this.frame = this._source(this.video, fw, fh, 'frame');
-    this.frameSeq = (this.frameSeq || 0) + 1;
+    this.grabs = (this.grabs || 0) + 1;
     return this.frame;
+  }
+  // 새 카메라 프레임이 왔다는 표시(촬영 시각과 번호만 적는다)
+  _newFrame(meta) {
+    this._frameCap = this._capTime(meta);
+    this.frameSeq = (this.frameSeq || 0) + 1;
   }
 
   // 자가진단: 손이 찍힌 사진을 넣어 지금 처리 방식이 실제로 손을 찾아내는지 본다. true/false, 사진이 없으면 null
@@ -267,7 +280,7 @@ export class HandTracker {
     } else {
       const sup = cameraSupport();
       if (!sup.ok) throw fail('camera', { name: sup.reason, message: sup.reason });
-      prefetchTracking(); // 권한을 묻는 동안 인식 파일을 받기 시작
+      prefetchTracking(false, opts.model); // 권한을 묻는 동안 인식 파일을 받기 시작
       try {
         let stream;
         const want = { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } };
@@ -297,8 +310,9 @@ export class HandTracker {
     } catch (e) { throw fail('library', e); }
     onStage('model');
     // 검출 기준을 기본값(0.5)보다 낮춰, 가까이 있거나 어두운 곳의 손도 놓치지 않게 한다
+    this.modelKind = opts.model === 'full' ? 'full' : 'fast';
     const make = (delegate) => mp.HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MP.model, delegate },
+      baseOptions: { modelAssetPath: modelUrl(this.modelKind), delegate },
       runningMode: 'VIDEO',
       numHands: this.numHands,
       minHandDetectionConfidence: 0.4,
@@ -307,9 +321,13 @@ export class HandTracker {
     });
     this._make = make;
     const first = opts.delegate === 'CPU' ? 'CPU' : 'GPU';
-    try {
+    const tryBoth = async () => {
       try { this.landmarker = await make(first); this.delegate = first; }
       catch (e) { if (first === 'CPU') throw e; this.landmarker = await make('CPU'); this.delegate = 'CPU'; }
+    };
+    try {
+      try { await tryBoth(); }
+      catch (e) { this.modelKind = this.modelKind === 'full' ? 'fast' : 'full'; await tryBoth(); } // 모델 파일을 못 받았으면 다른 모델로
     } catch (e) { throw fail('model', e); }
     // 자가진단: 일부 폰은 GPU 방식이 오류 없이 켜지지만 손을 하나도 못 찾는다. 사진으로 확인해 안 되면 CPU 방식으로 바꾼다.
     onStage('check');
@@ -335,7 +353,7 @@ export class HandTracker {
     const v = this.video;
     const step = (now, meta) => {
       if (!this.running) return;
-      if (v.readyState >= 2 && v.videoWidth) { this._grabFrame(); this._frameCap = this._capTime(meta); }
+      if (v.readyState >= 2 && v.videoWidth) this._newFrame(meta);
       if (this.useWorker) this._pump(); else this._process(this._frameCap);
       v.requestVideoFrameCallback(step);
     };
@@ -344,7 +362,7 @@ export class HandTracker {
       let last = -1;
       const loop = () => {
         if (!this.running) return;
-        if (v.currentTime !== last && v.readyState >= 2 && v.videoWidth) { last = v.currentTime; this._grabFrame(); this._frameCap = this._capTime(null); if (this.useWorker) this._pump(); else this._process(this._frameCap); }
+        if (v.currentTime !== last && v.readyState >= 2 && v.videoWidth) { last = v.currentTime; this._newFrame(null); if (this.useWorker) this._pump(); else this._process(this._frameCap); }
         requestAnimationFrame(loop);
       };
       loop();
@@ -372,6 +390,28 @@ export class HandTracker {
       return true;
     } catch (e) { this.landmarker = old; this.lastError = e.message || String(e); return false; }
   }
+  // 모델 바꾸기: 'fast' | 'full'. 성공하면 true
+  async switchModel(kind) {
+    kind = kind === 'full' ? 'full' : 'fast';
+    if (kind === this.modelKind) return false;
+    if (this.useWorker) {
+      try {
+        const r = await this._call({ op: 'model', value: modelUrl(kind) });
+        if (r.ok) { this.modelKind = kind; this.detections = 0; this.framesSince = 0; this._lastT = 0; this.detectMs = 0; }
+        else if (r.error) this.lastError = 'model: ' + r.error;
+        return !!r.ok;
+      } catch (e) { this.lastError = e.message || String(e); return false; }
+    }
+    if (!this._make) return false;
+    const old = this.landmarker, oldKind = this.modelKind;
+    this.landmarker = null; this.modelKind = kind;
+    try {
+      this.landmarker = await this._make(this.delegate);
+      this.detections = 0; this.framesSince = 0; this._lastT = 0; this.detectMs = 0;
+      try { old && old.close && old.close(); } catch (e) {}
+      return true;
+    } catch (e) { this.landmarker = old; this.modelKind = oldKind; this.lastError = e.message || String(e); return false; }
+  }
   async setNumHands(n) {
     if (n === this.numHands) return;
     this.numHands = n;
@@ -392,9 +432,12 @@ export class HandTracker {
 
   _process(captureTime) {
     const v = this.video;
-    if (!this.landmarker || !this.frame || v.readyState < 2 || !v.videoWidth) return;
+    if (!this.landmarker || v.readyState < 2 || !v.videoWidth) return;
+    if (this.frameSeq <= this._sentSeq) return; // 이미 처리한 프레임
     const now = performance.now();
     if (now <= this._lastT) return;
+    this._sentSeq = this.frameSeq;
+    this._grabFrame();
     let res;
     const t0 = performance.now();
     try { res = this.landmarker.detectForVideo(this.frame, now); } catch (e) { this.lastError = e.message || String(e); return; }
@@ -407,13 +450,13 @@ export class HandTracker {
   // 워커로 프레임 보내기: 앞 프레임을 처리하는 중이면 보내지 않고, 처리가 끝나는 즉시 그때의 최신 프레임을 보낸다
   _pump() {
     const v = this.video;
-    if (!this.worker || !this.frame || v.readyState < 2 || !v.videoWidth) return;
+    if (!this.worker || v.readyState < 2 || !v.videoWidth) return;
     const now = performance.now();
     if (this._busy && now - this._busySince < 2000) return;
     if (this.frameSeq <= this._sentSeq) return; // 이미 보낸 프레임
     this._busy = true; this._busySince = now; this._sentSeq = this.frameSeq;
     const capT = this._frameCap || now - 70;
-    this._bitmapOf(this.frame, 0, 0).then((bitmap) => {
+    this._bitmapOf(this._grabFrame(), 0, 0).then((bitmap) => {
       try { this.worker.postMessage({ op: 'frame', bitmap, capT }, [bitmap]); }
       catch (e) { this._busy = false; this.lastError = e.message || String(e); }
     }, (e) => { this._busy = false; this.lastError = e.message || String(e); });

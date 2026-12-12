@@ -38,7 +38,30 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--ui);overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 #stage{position:fixed;inset:0;width:100%;height:100%;display:block}
-#cam{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+/* sprites:start (tools/make_atlas.py) */
+.spr{display:inline-block;aspect-ratio:1;background:url(assets/img/sprites.webp) no-repeat;background-origin:content-box;background-clip:content-box;vertical-align:middle}
+.spr-rock{background-size:428.1250% 245.3125%;background-position:0.4762% 1.0753%}
+.spr-scissors{background-size:428.1250% 245.3125%;background-position:31.4286% 1.0753%}
+.spr-paper{background-size:428.1250% 245.3125%;background-position:62.3810% 1.0753%}
+.spr-idle{background-size:304.4444% 174.4444%;background-position:0.5435% 98.5075%}
+.spr-happy{background-size:304.4444% 174.4444%;background-position:50.0000% 98.5075%}
+.spr-sad{background-size:304.4444% 174.4444%;background-position:99.4565% 98.5075%}
+/* sprites:end */
+/* 캔버스 아래·위의 고정 레이어: 배경 사진, 카메라 영상, 스포트라이트, 가장자리 발광, 섬광.
+   캔버스에 매 프레임 다시 그리지 않고 브라우저 합성기가 겹쳐 그린다(폰에서 픽셀 작업이 크게 준다) */
+#layers{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#bgl{position:absolute;inset:-14px;background:var(--bg) url(assets/img/bg_stage.webp) center/cover no-repeat}
+#bgl::after{content:"";position:absolute;inset:0;background:#08041a;opacity:var(--dim,.45)}
+#cam{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;transform:scaleX(-1);object-fit:fill}
+#cam.show{opacity:var(--o,.7)}
+#camtint{position:absolute;display:none;background:rgba(20,6,60,.25)}
+#spots{position:absolute;inset:0;opacity:0}
+#spots canvas{position:absolute;top:-10px;transform-origin:50% 0;animation:spotA 4.49s ease-in-out infinite alternate}
+#spots canvas+canvas{animation-name:spotB;animation-delay:-2.86s}
+@keyframes spotA{from{transform:rotate(-.25rad)}to{transform:rotate(-.85rad)}}
+@keyframes spotB{from{transform:rotate(.85rad)}to{transform:rotate(.25rad)}}
+.vig{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0}
+#wfx{position:fixed;inset:0;background:#fff;pointer-events:none;opacity:0}
 .screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:14px;text-align:center}
 .screen.on{display:flex;animation:scr .35s cubic-bezier(.2,.9,.3,1.2)}
 @keyframes scr{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
@@ -54,8 +77,17 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 </style>
 </head>
 <body>
+<div id="layers" aria-hidden="true">
+  <div id="bgl"></div>
+  <video id="cam" playsinline muted></video>
+  <div id="camtint"></div>
+  <div id="spots"><canvas></canvas><canvas></canvas></div>
+</div>
 <canvas id="stage"></canvas>
-<video id="cam" playsinline muted></video>
+<canvas class="vig" id="vig-fever" aria-hidden="true"></canvas>
+<canvas class="vig" id="vig-gold" aria-hidden="true"></canvas>
+<canvas class="vig" id="vig-red" aria-hidden="true"></canvas>
+<div id="wfx" aria-hidden="true"></div>
 
 <!-- 타이틀 -->
 <style>
@@ -65,11 +97,11 @@ button{font-family:var(--ui);color:var(--ink);cursor:pointer;border:0;background
 #scr-title .logo b{font-weight:400;display:inline-block}
 #scr-title .sub{font-size:clamp(15px,2.6vmin,22px);color:#ffe9f6;text-shadow:0 2px 8px #000}
 #scr-title .trio{display:flex;gap:clamp(8px,3vmin,26px);align-items:flex-end}
-#scr-title .trio img{width:clamp(56px,13vmin,110px);filter:drop-shadow(0 0 14px var(--c));box-sizing:content-box;padding:18px;margin:-18px} /* 여백: 빛이 이미지 테두리에서 잘리지 않게 */
-#scr-title .trio img:nth-child(1){--c:var(--rock);animation:bob 1.2s -.1s ease-in-out infinite}
-#scr-title .trio img:nth-child(2){--c:var(--pink);width:clamp(84px,20vmin,170px);animation:bob .6s ease-in-out infinite}
-#scr-title .trio img:nth-child(3){--c:var(--scissors);animation:bob 1.2s -.5s ease-in-out infinite}
-#scr-title .trio img:nth-child(4){--c:var(--paper);animation:bob 1.2s -.9s ease-in-out infinite}
+#scr-title .trio .spr{width:clamp(56px,13vmin,110px);filter:drop-shadow(0 0 14px var(--c));box-sizing:content-box;padding:18px;margin:-18px} /* 여백: 빛이 이미지 테두리에서 잘리지 않게 */
+#scr-title .trio .spr:nth-child(1){--c:var(--rock);animation:bob 1.2s -.1s ease-in-out infinite}
+#scr-title .trio .spr:nth-child(2){--c:var(--pink);width:clamp(84px,20vmin,170px);animation:bob .6s ease-in-out infinite}
+#scr-title .trio .spr:nth-child(3){--c:var(--scissors);animation:bob 1.2s -.5s ease-in-out infinite}
+#scr-title .trio .spr:nth-child(4){--c:var(--paper);animation:bob 1.2s -.9s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
 #langsw{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px;display:flex;border-radius:999px;background:rgba(10,6,30,.6);box-shadow:inset 0 0 0 1px var(--line);padding:3px}
 #langsw button{padding:6px 12px;border-radius:999px;font-size:14px;color:var(--dim);min-height:34px}
@@ -88,10 +120,10 @@ html[lang=en] #scr-title .logo{font-size:clamp(40px,10.5vmin,108px);text-align:c
   <h1 class="logo" data-i18n-html="logo">Gawibawi <b>Beat!</b></h1>
   <div class="sub" data-i18n="title.sub">Webcam rhythm game — hit the beat with rock, paper, scissors</div>
   <div class="trio">
-    <img src="assets/img/hand_rock.webp" alt="Rock" data-i18n-alt="alt.rock">
-    <img src="assets/img/mascot_idle.webp" alt="Mascot" data-i18n-alt="alt.mascot">
-    <img src="assets/img/hand_scissors.webp" alt="Scissors" data-i18n-alt="alt.scissors">
-    <img src="assets/img/hand_paper.webp" alt="Paper" data-i18n-alt="alt.paper">
+    <i class="spr spr-rock" role="img" aria-label="Rock" data-i18n-aria="alt.rock"></i>
+    <i class="spr spr-idle" role="img" aria-label="Mascot" data-i18n-aria="alt.mascot"></i>
+    <i class="spr spr-scissors" role="img" aria-label="Scissors" data-i18n-aria="alt.scissors"></i>
+    <i class="spr spr-paper" role="img" aria-label="Paper" data-i18n-aria="alt.paper"></i>
   </div>
   <div class="row">
     <button class="btn" id="btn-cam" data-i18n="title.cam">📷 Play with Camera</button>
@@ -199,14 +231,14 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 #scr-ready h3{font-family:var(--disp);font-weight:400;font-size:clamp(20px,4vmin,30px);margin:0 0 8px}
 #checks{display:flex;gap:10px;justify-content:center;margin:10px 0}
 .chk{flex:1;max-width:150px;border-radius:16px;padding:8px;border:2px solid var(--line);background:rgba(255,255,255,.05);transition:all .2s}
-.chk img{width:clamp(44px,9vmin,72px);display:block;margin:0 auto;filter:grayscale(.8) brightness(.7)}
+.chk .spr{width:clamp(44px,9vmin,72px);display:block;margin:0 auto;filter:grayscale(.8) brightness(.7)}
 .chk span{font-size:14px}
 .chk kbd{display:block;font-family:var(--num);font-size:12px;color:var(--dim)}
 .chk.ok{border-color:var(--c);background:color-mix(in srgb,var(--c) 22%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--c) 55%,transparent);transform:scale(1.05)}
-.chk.ok img{filter:none}
+.chk.ok .spr{filter:none}
 #scr-ready.cam .panel{padding:12px 14px;background:rgba(22,12,52,.72)}
 #scr-ready.cam .chk{padding:5px}
-#scr-ready.cam .chk img{width:clamp(34px,7vmin,56px)}
+#scr-ready.cam .chk .spr{width:clamp(34px,7vmin,56px)}
 #scr-ready.cam #checks{margin:6px 0}
 #ready-bar{height:8px;border-radius:9px;background:rgba(255,255,255,.12);overflow:hidden;margin:8px 0}
 #ready-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--paper),#fff)}
@@ -216,9 +248,9 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
     <h3 id="ready-title">Check Your Moves</h3>
     <div class="tiny" id="ready-tip"></div>
     <div id="checks">
-      <div class="chk" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.webp" alt=""><span data-i18n="g.R">Rock</span><kbd>A · J</kbd></div>
-      <div class="chk" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.webp" alt=""><span data-i18n="g.S">Scissors</span><kbd>S · K</kbd></div>
-      <div class="chk" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.webp" alt=""><span data-i18n="g.P">Paper</span><kbd>D · L</kbd></div>
+      <div class="chk" data-g="R" style="--c:var(--rock)"><i class="spr spr-rock"></i><span data-i18n="g.R">Rock</span><kbd>A · J</kbd></div>
+      <div class="chk" data-g="S" style="--c:var(--scissors)"><i class="spr spr-scissors"></i><span data-i18n="g.S">Scissors</span><kbd>S · K</kbd></div>
+      <div class="chk" data-g="P" style="--c:var(--paper)"><i class="spr spr-paper"></i><span data-i18n="g.P">Paper</span><kbd>D · L</kbd></div>
     </div>
     <div class="tiny" id="ready-status" style="color:#fff;min-height:1.5em"></div>
     <div id="ready-bar"><i></i></div>
@@ -238,7 +270,7 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
 #pad.on{display:flex}
 #pad .side{display:flex;gap:clamp(4px,1.2vmin,10px);pointer-events:auto}
 .key{width:clamp(50px,14vw,96px);height:clamp(64px,17vw,104px);border-radius:18px;background:rgba(10,6,30,.72);box-shadow:inset 0 0 0 3px var(--c),0 0 14px color-mix(in srgb,var(--c) 50%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none;transition:transform .05s}
-.key img{width:62%;pointer-events:none}
+.key .spr{width:62%;pointer-events:none}
 .key kbd{font-family:var(--num);font-size:12px;color:var(--c);pointer-events:none}
 .key.down{transform:scale(.9);background:color-mix(in srgb,var(--c) 55%,#0b0720)}
 @media (hover:none){.key kbd{display:none}}
@@ -247,14 +279,14 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
   <button id="btn-pause" aria-label="Pause" data-i18n-aria="pause.aria">❚❚</button>
   <div id="pad">
     <div class="side" data-lane="0">
-      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.webp" alt="Rock" data-i18n-alt="alt.rock"><kbd>A</kbd></button>
-      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.webp" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>S</kbd></button>
-      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.webp" alt="Paper" data-i18n-alt="alt.paper"><kbd>D</kbd></button>
+      <button class="key" data-g="R" style="--c:var(--rock)"><i class="spr spr-rock" role="img" aria-label="Rock" data-i18n-aria="alt.rock"></i><kbd>A</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><i class="spr spr-scissors" role="img" aria-label="Scissors" data-i18n-aria="alt.scissors"></i><kbd>S</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><i class="spr spr-paper" role="img" aria-label="Paper" data-i18n-aria="alt.paper"></i><kbd>D</kbd></button>
     </div>
     <div class="side" data-lane="1">
-      <button class="key" data-g="R" style="--c:var(--rock)"><img src="assets/img/hand_rock.webp" alt="Rock" data-i18n-alt="alt.rock"><kbd>J</kbd></button>
-      <button class="key" data-g="S" style="--c:var(--scissors)"><img src="assets/img/hand_scissors.webp" alt="Scissors" data-i18n-alt="alt.scissors"><kbd>K</kbd></button>
-      <button class="key" data-g="P" style="--c:var(--paper)"><img src="assets/img/hand_paper.webp" alt="Paper" data-i18n-alt="alt.paper"><kbd>L</kbd></button>
+      <button class="key" data-g="R" style="--c:var(--rock)"><i class="spr spr-rock" role="img" aria-label="Rock" data-i18n-aria="alt.rock"></i><kbd>J</kbd></button>
+      <button class="key" data-g="S" style="--c:var(--scissors)"><i class="spr spr-scissors" role="img" aria-label="Scissors" data-i18n-aria="alt.scissors"></i><kbd>K</kbd></button>
+      <button class="key" data-g="P" style="--c:var(--paper)"><i class="spr spr-paper" role="img" aria-label="Paper" data-i18n-aria="alt.paper"></i><kbd>L</kbd></button>
     </div>
   </div>
 </div>
@@ -309,7 +341,7 @@ body[data-screen=select] #camchip,body[data-screen=ready] #camchip{bottom:auto;t
   <div class="panel">
     <div id="r-banner"></div>
     <div class="tiny" id="r-song"></div>
-    <div id="r-top"><div id="r-rank">A</div><img id="r-masc" src="assets/img/mascot_happy.webp" alt=""></div>
+    <div id="r-top"><div id="r-rank">A</div><i id="r-masc" class="spr spr-happy"></i></div>
     <div id="r-score">0</div>
     <div id="r-badges"><span class="badge fc" id="r-fc" hidden>FULL COMBO</span><span class="badge ap" id="r-ap" hidden>ALL PERFECT</span><span class="badge nr" id="r-nr" hidden data-i18n="res.newrec">NEW RECORD</span></div>
     <div class="tiny" id="r-prev"></div>
@@ -360,6 +392,12 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
       </select>
     </label>
     <div class="tiny" data-i18n="set.delegateHelp">If your hand is never detected, switch the mode to “Compatible”.</div>
+    <label><span data-i18n="set.model">Hand model</span>
+      <select id="s-model" style="font:inherit;padding:6px 10px;border-radius:10px;background:#1d1244;color:#fff;border:1px solid var(--line)">
+        <option value="fast" data-i18n="set.model.fast">Fast</option><option value="full" data-i18n="set.model.full">Precise (slower)</option>
+      </select>
+    </label>
+    <div class="tiny" data-i18n="set.modelHelp">Fast reacts sooner on most phones. Try Precise if gestures are often misread.</div>
     <label><span data-i18n="set.vib">Hit vibration</span> <input type="checkbox" id="s-vib" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <label><span data-i18n="set.shake">Screen shake</span> <input type="checkbox" id="s-shake" style="width:22px;height:22px;accent-color:var(--pink)"></label>
     <label id="lbl-voice" hidden><span data-i18n="set.voice">Announcer voice</span> <input type="checkbox" id="s-voice" style="width:22px;height:22px;accent-color:var(--pink)"></label>
@@ -398,8 +436,8 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
   .tiny{font-size:12px;line-height:1.4}
   #scr-title .logo{font-size:clamp(30px,13vh,64px)!important}
   #scr-title .sub{font-size:13px}
-  #scr-title .trio img{width:clamp(34px,12vh,60px)}
-  #scr-title .trio img:nth-child(2){width:clamp(48px,17vh,86px)}
+  #scr-title .trio .spr{width:clamp(34px,12vh,60px)}
+  #scr-title .trio .spr:nth-child(2){width:clamp(48px,17vh,86px)}
   #langsw{top:6px;right:6px}
   #langsw button{min-height:28px;padding:3px 10px;font-size:12px}
   #scr-camsetup h3{font-size:20px;margin-bottom:6px}
@@ -409,7 +447,7 @@ input[type=range]{width:100%;accent-color:var(--pink);height:28px}
   #scr-ready h3{font-size:18px;margin-bottom:4px}
   #checks{margin:6px 0;gap:8px}
   .chk{padding:3px}
-  .chk img,#scr-ready.cam .chk img{width:clamp(26px,9vh,44px)}
+  .chk .spr,#scr-ready.cam .chk .spr{width:clamp(26px,9vh,44px)}
   .chk span{font-size:12px}
   #ready-bar{margin:4px 0}
   #r-banner{font-size:22px}

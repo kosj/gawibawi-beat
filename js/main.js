@@ -5,6 +5,7 @@ import { buildChart, DIFFS, GESTURES, SCORE, rankOf, PRECISE_INPUT_SCALE } from 
 import { HandTracker, LaneInput, HAND_LINKS, cameraSupport, prefetchTracking } from './gesture.js';
 import { AudioEngine } from './audio.js';
 import { t as tr, loc, both, getLang, setLang, applyDom } from './i18n.js'; // tr: 번역(지역 변수 t와 겹치지 않게)
+import { ATLAS } from './sprites-data.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -19,7 +20,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
-const settings = Object.assign({ offCam: 15, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', gpuBroken: false, vib: true, voice: true, shake: !window.matchMedia('(prefers-reduced-motion: reduce)').matches }, LS.get('rpb.settings', {}));
+const settings = Object.assign({ offCam: 15, offKey: 0, speed: 1, music: 0.85, sfx: 0.7, cam: 0.7, hands: 'auto', delegate: 'auto', model: 'fast', gpuBroken: false, vib: true, voice: true, shake: !window.matchMedia('(prefers-reduced-motion: reduce)').matches }, LS.get('rpb.settings', {}));
 if (settings.cam === 0.55) settings.cam = 0.7; // 예전 기본값은 너무 어두웠다
 if (!settings.v2) { if (settings.offCam === 40) settings.offCam = 15; settings.v2 = 1; } // 전환 시각 보간·촬영 시각 추정 개선으로 동작이 덜 늦게 잡혀 카메라 기본 보정값을 40 → 15ms로
 const best = LS.get('rpb.best', {});
@@ -38,17 +39,53 @@ window.__game = S;
 window.__audio = audio; window.__input = input; // 테스트용
 
 // ───────────────────────── 이미지
+// 손·마스코트 6장은 아틀라스 한 장(sprites.webp, tools/make_atlas.py). IMG[이름]은 { f: [x, y, w, h] } — drawSpr로 그린다
+const SHEET = new Image(); SHEET.src = ATLAS.src;
 const IMG = {};
-for (const n of ['hand_rock', 'hand_scissors', 'hand_paper', 'mascot_idle', 'mascot_happy', 'mascot_sad']) {
-  IMG[n] = new Image(); IMG[n].src = `assets/img/${n}.webp`;
-}
-IMG.bg = new Image(); IMG.bg.src = 'assets/img/bg_stage.webp';
-const ok = (im) => im && im.complete && im.naturalWidth > 0;
+for (const [n, f] of Object.entries(ATLAS.frames)) IMG[n] = { f };
+const ok = (im) => im && SHEET.complete && SHEET.naturalWidth > 0;
+function drawSpr(g, im, x, y, w, h) { const f = im.f; g.drawImage(SHEET, f[0], f[1], f[2], f[3], x, y, w, h); }
 
 // ───────────────────────── 화면·레이아웃
 let W = 0, H = 0, DPR = 1, L = null;
 const noteSprites = {};
-const cache = { bg: null, vig: {} }; // 미리 그려 두는 그림(배경, 가장자리 발광)
+// 캔버스 밖의 고정 레이어(index.html #layers 등). 배경·카메라·스포트라이트·발광·섬광은 브라우저 합성기가 겹쳐 그리고,
+// 캔버스에는 레인·노트·효과·글자만 그린다. 스타일 값은 바뀔 때만 쓴다.
+const LY = {
+  layers: $('#layers'), bgl: $('#bgl'), tint: $('#camtint'), spots: $('#spots'), wfx: $('#wfx'),
+  vig: { fever: $('#vig-fever'), gold: $('#vig-gold'), red: $('#vig-red') }, st: new Map(), camKey: '',
+};
+function setStyle(el, prop, val) {
+  const m = LY.st.get(el) || {}; if (m[prop] === val) return;
+  m[prop] = val; LY.st.set(el, m); el.style.setProperty(prop, val);
+}
+// 스포트라이트: 빛줄기 하나(꼭짓점에서 멀어질수록 옅어지는 쐐기)를 작은 캔버스에 한 번 그리고, 흔들림은 CSS 애니메이션으로
+function sizeSpots() {
+  const len = H * 1.3, w = 2 * len * Math.sin(0.16), h = len * Math.cos(0.16);
+  [...LY.spots.children].forEach((c, i) => {
+    if (!c._drawn) {
+      c._drawn = true; c.width = 64; c.height = 192;
+      const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, c.height);
+      gr.addColorStop(0, i ? 'rgb(53,224,255)' : 'rgb(255,63,164)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(c.width / 2, 0); g.lineTo(c.width, c.height); g.lineTo(0, c.height); g.closePath(); g.fill();
+    }
+    c.style.width = w + 'px'; c.style.height = h + 'px'; c.style.left = ((i ? W : 0) - w / 2) + 'px';
+  });
+}
+// 가장자리 발광 레이어(피버·금빛·붉은빛): 4분의 1 크기 캔버스에 그러데이션을 그려 두고 CSS로 화면 크기에 늘린다. a: 불투명도
+function vigLayer(name, color, a) {
+  const c = LY.vig[name];
+  if (!(a > 0.004)) { setStyle(c, 'opacity', '0'); return; }
+  if (c._col !== color || c._w !== W || c._h !== H) {
+    const w = c.width = Math.max(64, Math.round(W / 4)), h = c.height = Math.max(64, Math.round(H / 4));
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.75);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, color);
+    g.clearRect(0, 0, w, h); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    c._col = color; c._w = W; c._h = H;
+  }
+  setStyle(c, 'opacity', Math.min(1, a).toFixed(2));
+}
 // 캔버스 해상도: 화면 픽셀 밀도(최대 2배)를 쓰되 전체 픽셀 수가 너무 많으면 줄인다.
 // 플레이 중 프레임이 계속 느리면(45fps 미만이 2초 이상) 해상도를 단계적으로 더 낮춘다.
 const RS = { auto: 1, slowT: 0, coolT: 0 };
@@ -59,7 +96,7 @@ function resize() {
   DPR = Math.min(dpr, Math.sqrt(PIXEL_BUDGET / (W * H))) * RS.auto;
   DPR = Math.max(0.75, DPR);
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
-  cache.bg = null; cache.vig = {}; // 크기가 바뀌면 미리 그려 둔 그림을 다시 만든다
+  sizeSpots();
   layout();
 }
 function adaptScale(dt) {
@@ -108,12 +145,12 @@ function buildNoteSprites() {
     g.lineWidth = R * 0.16; g.strokeStyle = col; g.stroke();
     g.lineWidth = R * 0.04; g.strokeStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(m, m, R * 0.86, 0, 7); g.stroke();
     const im = IMG[GESTURES[k].img];
-    if (ok(im)) g.drawImage(im, m - R * 0.78, m - R * 0.78, R * 1.56, R * 1.56);
+    if (ok(im)) drawSpr(g, im, m - R * 0.78, m - R * 0.78, R * 1.56, R * 1.56);
     noteSprites[k] = c;
   }
 }
 window.addEventListener('resize', resize);
-Object.values(IMG).forEach((im) => im.addEventListener('load', () => L && buildNoteSprites()));
+SHEET.addEventListener('load', () => L && buildNoteSprites());
 
 function show(name) {
   if (name !== 'select' && name !== 'settings') audio.stopPreview();
@@ -304,7 +341,7 @@ async function initCamera() {
   show('camsetup'); camStep('camera');
   const t = new HandTracker(video);
   try {
-    await t.init((st) => camStep(st), { delegate: settings.delegate === 'CPU' || settings.gpuBroken ? 'CPU' : 'GPU', numHands: isOneHand() ? 1 : 2 });
+    await t.init((st) => camStep(st), { delegate: settings.delegate === 'CPU' || settings.gpuBroken ? 'CPU' : 'GPU', numHands: isOneHand() ? 1 : 2, model: settings.model });
     if (t.gpuBroken && !settings.gpuBroken) { settings.gpuBroken = true; LS.set('rpb.settings', settings); } // 다음부터는 바로 CPU 방식
   } catch (e) {
     t.destroy();
@@ -823,7 +860,7 @@ function showResult() {
   $('#r-prev').textContent = newRec && prev ? tr('res.prev', { d: '+' + (sc - prev.score).toLocaleString() }) : '';
   $('#r-song').textContent = `${loc(P.song.title)} · ${P.D.label} Lv.${P.chart.level}${P.one ? tr('res.one') : ''}`;
   $('#r-rank').textContent = rank;
-  $('#r-masc').src = `assets/img/mascot_${clear ? 'happy' : 'sad'}.webp`;
+  $('#r-masc').className = `spr spr-${clear ? 'happy' : 'sad'}`;
   $('#r-p').textContent = P.counts.perfect; $('#r-g').textContent = P.counts.great; $('#r-o').textContent = P.counts.good; $('#r-m').textContent = P.counts.miss;
   const mean = P.errs.length ? P.errs.reduce((a, b) => a + b, 0) / P.errs.length : 0;
   const ms = Math.round(mean * 1000);
@@ -934,6 +971,11 @@ function openSettings() {
     settings.delegate = dl.value; settings.gpuBroken = false; LS.set('rpb.settings', settings);
     if (tracker) tracker.switchDelegate(dl.value === 'CPU' ? 'CPU' : 'GPU').then((okSw) => { $('#set-msg').textContent = okSw ? tr('set.delegateNow', { mode: tracker.delegate }) : ''; });
   };
+  const md = $('#s-model'); md.value = settings.model === 'full' ? 'full' : 'fast';
+  md.onchange = () => {
+    settings.model = md.value; LS.set('rpb.settings', settings);
+    if (tracker) { $('#set-msg').textContent = '…'; tracker.switchModel(md.value).then((okSw) => { $('#set-msg').textContent = okSw ? tr('set.modelNow', { mode: tr(tracker.modelKind === 'full' ? 'set.model.full' : 'set.model.fast') }) : ''; }); }
+  };
   for (const [id, key] of [['vib', 'vib'], ['shake', 'shake'], ['fps', 'fps'], ['voice', 'voice']]) {
     const el = $('#s-' + id); el.checked = !!settings[key];
     el.onchange = () => { settings[key] = el.checked; LS.set('rpb.settings', settings); if (key === 'vib' && el.checked) vib(30); };
@@ -992,51 +1034,31 @@ click('#btn-r-retry', () => startPlay(S.lastPlay.song, S.lastPlay.diff));
 click('#btn-r-next', () => { renderDetail(); show('select'); startPreview(); });
 
 // ───────────────────────── 그리기
-// 배경: 사진 맞추기 + 어둡게 덮기를 미리 한 장으로 그려 두고, 매 프레임은 그대로 한 번만 찍는다
-function drawBg(time, pulse, dim) {
-  if (!cache.bg || cache.bg.dim !== dim || cache.bg.ok !== ok(IMG.bg)) {
-    const c = (cache.bg && cache.bg.c) || document.createElement('canvas');
-    c.width = cv.width; c.height = cv.height;
-    const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    g.fillStyle = '#0b0720'; g.fillRect(0, 0, W, H);
-    if (ok(IMG.bg)) {
-      const sc = Math.max(W / IMG.bg.naturalWidth, H / IMG.bg.naturalHeight) * 1.02;
-      const w = IMG.bg.naturalWidth * sc, h = IMG.bg.naturalHeight * sc;
-      g.drawImage(IMG.bg, (W - w) / 2, (H - h) / 2, w, h);
-    }
-    g.fillStyle = `rgba(8,4,26,${dim})`; g.fillRect(0, 0, W, H);
-    cache.bg = { c, dim, ok: ok(IMG.bg) };
-  }
-  ctx.drawImage(cache.bg.c, 0, 0, W, H);
-}
-// 화면 가장자리 발광(피버·미스): 작은 크기로 한 번 그려 두고 늘려서 찍는다(부드러운 그러데이션이라 티가 안 난다)
-function vignette(color) {
-  let c = cache.vig[color];
-  if (!c) {
-    c = cache.vig[color] = document.createElement('canvas');
-    const w = c.width = Math.max(64, Math.round(W / 4)), h = c.height = Math.max(64, Math.round(H / 4));
-    const g = c.getContext('2d');
-    const gr = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.38, w / 2, h / 2, Math.max(w, h) * 0.75);
-    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, color);
-    g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  }
-  return c;
-}
+// 배경: 사진은 #bgl 레이어(CSS)에 있고, 화면마다 어둡게 덮는 정도만 바꾼다
+function drawBg(dim) { setStyle(LY.bgl, '--dim', String(dim)); }
 const FEVER_HUES = ['#ff78c8', '#ffb43c', '#5dffa9', '#35e0ff', '#8b5cff', '#ff5c7a'];
-function drawCamera() {
-  if (!tracker || !video.videoWidth) return;
+// 카메라: <video>를 그대로 화면에 띄운다(거울 반전·불투명도는 CSS). 캔버스에는 테두리만 그린다
+function drawCamera(on) {
+  if (!on || !tracker || !video.videoWidth) {
+    if (LY.camKey !== 'off') {
+      LY.camKey = 'off'; video.classList.remove('show');
+      Object.assign(video.style, { left: '0px', top: '0px', width: '2px', height: '2px', clipPath: '' });
+      LY.tint.style.display = 'none';
+    }
+    return;
+  }
   const r = camRect();
   const playing = S.screen === 'play' || S.screen === 'pause';
-  ctx.save();
-  if (r.fit) { ctx.beginPath(); ctx.roundRect(r.x + 4, r.y, r.w - 8, r.h, 22); ctx.clip(); }
+  const key = `${r.x.toFixed(1)},${r.y.toFixed(1)},${r.w.toFixed(1)},${r.h.toFixed(1)},${r.fit}`;
+  if (LY.camKey !== key) {
+    LY.camKey = key;
+    const box = { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', clipPath: r.fit ? 'inset(0 4px round 22px)' : '' };
+    Object.assign(video.style, box); Object.assign(LY.tint.style, box, { display: 'block' });
+    video.classList.add('show');
+  }
   // 준비 화면에서는 내 손이 잘 보이도록 밝게, 플레이 중에는 노트가 잘 보이도록 설정값만큼
-  ctx.globalAlpha = playing ? settings.cam : Math.max(settings.cam, 0.92);
-  ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); // 거울처럼 좌우 반전
-  ctx.drawImage(tracker.frame || video, r.x, r.y, r.w, r.h); // 새 프레임마다 한 번 옮겨 둔 캔버스(빠름)
-  ctx.restore();
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = playing ? 'rgba(20,6,60,.25)' : 'rgba(20,6,60,.06)'; ctx.fillRect(r.x, r.y, r.w, r.h);
-  ctx.restore();
+  setStyle(video, '--o', String(playing ? settings.cam : Math.max(settings.cam, 0.92)));
+  setStyle(LY.tint, 'background-color', playing ? 'rgba(20,6,60,.25)' : 'rgba(20,6,60,.06)');
   if (r.fit) {
     ctx.save(); ctx.beginPath(); ctx.roundRect(r.x + 4, r.y, r.w - 8, r.h, 22);
     ctx.strokeStyle = 'rgba(53,224,255,.22)'; ctx.lineWidth = 12; ctx.stroke(); // 흐림 그림자 대신 넓고 옅은 선
@@ -1051,7 +1073,7 @@ function drawHandGuide(time) {
   ctx.save();
   ctx.setLineDash([12, 10]); ctx.lineWidth = 4; ctx.strokeStyle = `rgba(255,255,255,${a})`;
   ctx.beginPath(); ctx.roundRect(cx - sz / 2, cy - sz / 2, sz, sz, 26); ctx.stroke(); ctx.setLineDash([]);
-  if (ok(IMG.hand_paper)) { ctx.globalAlpha = a * 0.7; ctx.drawImage(IMG.hand_paper, cx - sz * 0.33, cy - sz * 0.33, sz * 0.66, sz * 0.66); ctx.globalAlpha = 1; }
+  if (ok(IMG.hand_paper)) { ctx.globalAlpha = a * 0.7; drawSpr(ctx, IMG.hand_paper, cx - sz * 0.33, cy - sz * 0.33, sz * 0.66, sz * 0.66); ctx.globalAlpha = 1; }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${Math.max(15, R * 0.5)}px "Jua",sans-serif`;
   ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(10,6,30,.85)'; ctx.lineJoin = 'round'; ctx.fillStyle = '#fff';
   const msg = tr('fx.guide');
@@ -1079,7 +1101,7 @@ function drawHands() {
     const hx = Math.max(R, Math.min(W - R, r.x + h.cx * r.w));
     if (h.g) {
       const im = IMG[GESTURES[h.g].img];
-      if (ok(im)) ctx.drawImage(im, hx - R * 0.6, minY - R * 1.5, R * 1.2, R * 1.2);
+      if (ok(im)) drawSpr(ctx, im, hx - R * 0.6, minY - R * 1.5, R * 1.2, R * 1.2);
     }
     ctx.restore();
   }
@@ -1090,33 +1112,25 @@ function drawStageFx(time, pulse, fever, tier = 0) {
     FX.ember += (4 + tier * 7) * FX.q * (1 / 60);
     while (FX.ember >= 1) { FX.ember--; part('ember', Math.random() * W, H + 6, (Math.random() - 0.5) * 60, -220 - Math.random() * 260 - tier * 40, 1.1 + Math.random() * 0.8, tier >= 4 ? PALETTE[Math.floor(Math.random() * 5)] : TIER_COLOR[tier], 1.5 + Math.random() * 2.5, -60); }
   }
-  // 스포트라이트(느린 기기에서는 생략)
+  // 스포트라이트: #spots 레이어(흔들림은 CSS 애니메이션). 여기서는 밝기만 정한다
+  // (예전 캔버스 그림은 더해 그리기라 더 밝았다: 같은 밝기로 보이게 1.5배)
+  setStyle(LY.spots, 'opacity', Math.min(1, 1.5 * (0.05 + 0.14 * fever + 0.05 * pulse)).toFixed(2));
+  // 바닥 이퀄라이저(색 문자열은 한 번만 만들고 투명도는 globalAlpha로)
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < (FX.q < 0.7 ? 0 : 2); i++) {
-    const x0 = i ? W : 0, ang = Math.sin(time * 0.7 + i * 2) * 0.3 + (i ? -1 : 1) * 0.55;
-    const len = H * 1.3, wdt = 0.16;
-    const g = ctx.createLinearGradient(x0, 0, x0 + Math.sin(ang) * len, Math.cos(ang) * len);
-    const a = 0.05 + 0.14 * fever + 0.05 * pulse;
-    g.addColorStop(0, i ? `rgba(53,224,255,${a})` : `rgba(255,63,164,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x0, -10);
-    ctx.lineTo(x0 + Math.sin(ang - wdt) * len, Math.cos(ang - wdt) * len);
-    ctx.lineTo(x0 + Math.sin(ang + wdt) * len, Math.cos(ang + wdt) * len); ctx.closePath(); ctx.fill();
-  }
-  // 바닥 이퀄라이저
-  const n = 28, bw = W / n;
+  const n = EQ_COLORS.length, bw = W / n;
+  ctx.globalAlpha = 0.22 + 0.2 * fever;
   for (let i = 0; i < n; i++) {
     const v = (0.35 + 0.65 * Math.abs(Math.sin(i * 1.7 + time * 3.1) * Math.sin(i * 0.6 - time * 1.3))) * (0.25 + 0.75 * pulse);
     const h = v * H * (0.12 + 0.03 * tier);
-    ctx.fillStyle = `hsla(${280 + (i / n) * 100},100%,65%,${0.22 + 0.2 * fever})`;
+    ctx.fillStyle = EQ_COLORS[i];
     ctx.fillRect(i * bw + 2, H - h, bw - 4, h);
   }
   ctx.restore();
-  if (fever > 0.4) { // 피버: 화면 가장자리 발광(SUPER FEVER부터는 색이 돈다)
-    const a = (fever - 0.4) * 0.5 * (0.6 + 0.4 * pulse);
-    const col = tier >= 3 ? FEVER_HUES[Math.floor(time * 1.2) % FEVER_HUES.length] : FEVER_HUES[0];
-    ctx.save(); ctx.globalAlpha = Math.min(1, a * 1.6); ctx.drawImage(vignette(col), 0, 0, W, H); ctx.restore();
-  }
+  // 피버: 화면 가장자리 발광(SUPER FEVER부터는 색이 돈다)
+  const a = fever > 0.4 ? (fever - 0.4) * 0.5 * (0.6 + 0.4 * pulse) * 1.6 : 0;
+  vigLayer('fever', tier >= 3 ? FEVER_HUES[Math.floor(time * 1.2) % FEVER_HUES.length] : FEVER_HUES[0], a);
 }
+const EQ_COLORS = Array.from({ length: 28 }, (_, i) => `hsl(${280 + (i / 28) * 100},100%,65%)`);
 
 function drawPlay(time, dt) {
   const P = S.play, R = L.R, t = P.t, JY = L.judgeY;
@@ -1150,7 +1164,7 @@ function drawPlay(time, dt) {
     FX.punch[l] = Math.max(0, FX.punch[l] - dt * 7);
     ctx.restore();
     ctx.fillStyle = 'rgba(10,6,30,.55)'; ctx.beginPath(); ctx.arc(x, JY, R * 1.05, 0, 7); ctx.fill();
-    if (cur && ok(IMG[GESTURES[cur].img])) { ctx.globalAlpha = 0.5; ctx.drawImage(IMG[GESTURES[cur].img], x - R * 0.7, JY - R * 0.7, R * 1.4, R * 1.4); ctx.globalAlpha = 1; }
+    if (cur && ok(IMG[GESTURES[cur].img])) { ctx.globalAlpha = 0.5; drawSpr(ctx, IMG[GESTURES[cur].img], x - R * 0.7, JY - R * 0.7, R * 1.4, R * 1.4); ctx.globalAlpha = 1; }
   }
   // 마스코트(박자에 맞춰 통통)
   const mi = IMG['mascot_' + P.mascot];
@@ -1160,7 +1174,7 @@ function drawPlay(time, dt) {
     const mx = L.n === 1 ? (W / 2 - L.laneW / 2) / 2 : W / 2;
     const sy = 1 + 0.07 * P.pulse, sx = 1 - 0.04 * P.pulse, jump = P.mascot === 'happy' ? Math.abs(Math.sin(time * 9)) * R * 0.25 : 0;
     ctx.save(); ctx.translate(mx, JY + R * 1.2 - jump); ctx.scale(sx, sy);
-    ctx.globalAlpha = 0.95; ctx.drawImage(mi, -ms / 2, -ms, ms, ms); ctx.restore();
+    ctx.globalAlpha = 0.95; drawSpr(ctx, mi, -ms / 2, -ms, ms, ms); ctx.restore();
   }
   // 노트
   const yOf = (nt) => JY - ((nt - t) / P.approach) * (JY - L.spawnY);
@@ -1458,7 +1472,7 @@ function drawFps(dt) {
     fpsTxt = `${Math.round(1 / frameAvg)} FPS · ${DPR.toFixed(2)}x`;
     if (tracker && S.mode === 'camera') {
       const f = tracker.frame, v = tracker.video;
-      fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate}`;
+      fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate} ${tracker.modelKind}`;
       fpsTxt += `\nhands ${tracker.detections}/${tracker.frames} · cam ${v ? v.videoWidth + 'x' + v.videoHeight : '-'} → ${f ? f.width + 'x' + f.height : '-'}`;
       if (tracker.lastError) fpsTxt += `\nerr ${String(tracker.lastError).slice(0, 48)}`;
     }
@@ -1480,6 +1494,7 @@ function frame(ts) {
   watchDetection(dt);
   updateChip(dt);
 
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); // 캔버스는 투명: 아래의 배경·카메라 레이어가 비친다
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const P = S.play;
   const menuPulse = Math.exp(-((time % 0.6) / 0.6) * 5);
@@ -1490,31 +1505,33 @@ function frame(ts) {
   FX.q = frameAvg > 0.045 ? 0.4 : frameAvg > 0.03 ? 0.65 : 1;
   adaptScale(dt);
   ctx.save();
-  if (FX.shake > 0.3) { // 흔들림: 짧고 빠르게 잦아든다
-    ctx.translate((Math.random() - 0.5) * 2 * FX.shake, (Math.random() - 0.5) * 2 * FX.shake);
+  // 흔들림·당김: 캔버스와 아래 레이어(배경·카메라)에 같은 이동을 준다
+  let sx = 0, sy = 0, zm = 1;
+  if (FX.shake > 0.3) { // 짧고 빠르게 잦아든다
+    sx = (Math.random() - 0.5) * 2 * FX.shake; sy = (Math.random() - 0.5) * 2 * FX.shake;
     FX.shake *= Math.exp(-dt * 11);
   }
   if (FX.zoom > 0.0005) { // 타격 순간 화면이 살짝 당겨졌다 돌아온다
-    ctx.translate(W / 2, H / 2); ctx.scale(1 + FX.zoom, 1 + FX.zoom); ctx.translate(-W / 2, -H / 2);
-    FX.zoom *= Math.exp(-dt * 9);
+    zm = 1 + FX.zoom; FX.zoom *= Math.exp(-dt * 9);
   }
-  drawBg(time, pulse, P ? 0.5 : S.screen === 'title' ? 0.25 : 0.45);
-  if (camOn) drawCamera();
+  ctx.translate(sx, sy);
+  if (zm !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(zm, zm); ctx.translate(-W / 2, -H / 2); }
+  setStyle(LY.layers, 'transform', sx || sy || zm !== 1 ? `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${zm.toFixed(4)})` : 'none');
+  drawBg(P ? 0.5 : S.screen === 'title' ? 0.25 : 0.45);
+  drawCamera(camOn);
   drawStageFx(time, pulse, P ? Math.min(1, P.combo / 40) : 0.15, P ? feverTier(P.combo) : 0);
   if (P) drawPlay(time, dt); else drawFx(dt, time);
   if (camOn) drawHands();
   if (camOn && S.screen === 'ready' && tracker.hands.length === 0) drawHandGuide(time);
   ctx.restore();
   if (settings.fps) drawFps(dt);
-  if (FX.white > 0.004) { ctx.fillStyle = `rgba(255,255,255,${FX.white})`; ctx.fillRect(0, 0, W, H); FX.white *= Math.exp(-dt * 12); }
-  if (FX.gold > 0.004) { // PERFECT 연속·신기록: 가장자리가 금빛으로 번쩍
-    ctx.globalAlpha = Math.min(1, FX.gold) * 0.8; ctx.drawImage(vignette('#ffc23f'), 0, 0, W, H); ctx.globalAlpha = 1;
-    FX.gold *= Math.exp(-dt * 3.2);
-  }
-  if (FX.red > 0.004) { // 미스·콤보 끊김: 가장자리가 붉게 번쩍
-    ctx.globalAlpha = Math.min(1, FX.red); ctx.drawImage(vignette('#ff2850'), 0, 0, W, H); ctx.globalAlpha = 1;
-    FX.red *= Math.exp(-dt * 6);
-  }
+  // 섬광·가장자리 번쩍임: 캔버스 위 레이어의 불투명도만 바꾼다
+  setStyle(LY.wfx, 'opacity', FX.white > 0.004 ? FX.white.toFixed(3) : '0');
+  if (FX.white > 0.004) FX.white *= Math.exp(-dt * 12);
+  vigLayer('gold', '#ffc23f', Math.min(1, FX.gold) * 0.8); // PERFECT 연속·신기록: 가장자리가 금빛으로 번쩍
+  if (FX.gold > 0.004) FX.gold *= Math.exp(-dt * 3.2);
+  vigLayer('red', '#ff2850', Math.min(1, FX.red)); // 미스·콤보 끊김: 가장자리가 붉게 번쩍
+  if (FX.red > 0.004) FX.red *= Math.exp(-dt * 6);
   requestAnimationFrame(frame);
 }
 
@@ -1548,7 +1565,7 @@ initSongs().then(() => { if (Q.get('mode') === 'touch') toSelect('touch'); });
   } else if (!AUTO) {
     // 첫 화면에서 3초쯤 지나면(와이파이·데스크톱일 때만) 손 인식 파일을 미리 받아 둔다. 터치 모드를 골랐으면 받지 않는다
     setTimeout(() => {
-      const go = () => { if (S.mode !== 'touch' && !tracker) prefetchTracking(true); };
+      const go = () => { if (S.mode !== 'touch' && !tracker) prefetchTracking(true, settings.model); };
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else go();
     }, 3000);
   }
