@@ -7,7 +7,8 @@
 
 | 파일 | 올리는 곳 | 비고 |
 |---|---|---|
-| `cover_1260x1000.png` | Edit game → **Cover image** | 권장 630×500의 2배(같은 비율, 고해상도 화면에서 선명). 작은 판 `cover_630x500.png`도 있음 |
+| `cover_630x500.gif` | Edit game → **Cover image**(움직이는 표지) | 2초 반복 GIF, 2.1MB(3MB 제한 안). 목록에서는 마우스를 올리면 움직인다. `python3 tools/itch_cover_gif.py`로 다시 만듦 |
+| `cover_1260x1000.png` | 정지 표지를 쓸 때 Cover image | 권장 630×500의 2배(같은 비율, 고해상도 화면에서 선명). 작은 판 `cover_630x500.png`도 있음 |
 | `screenshots/00_gameplay.gif` | Edit game → **Screenshots** 맨 앞 | 4초 플레이 움짤(480px, 2.5MB — 스크린샷 3MB 제한 안) |
 | `screenshots/01~07*.jpg` | Edit game → **Screenshots** | 최신 버전 실제 화면(타이틀·곡 선택·PERFECT 연속·50콤보·ALL PERFECT·결과·폰 세로) |
 | `banner_1920x600.png` | Edit theme → **Banner** | 페이지 맨 위 로고(제목 대신 표시). 표시 폭 최대 960~1200px의 2배. 작은 판 `banner_960x300.png` |
@@ -76,7 +77,7 @@ itch.io는 게임을 iframe 안에 띄웁니다. 브라우저나 itch 설정에 
 
 ## 6. 이미지 (Edit game)
 
-- **Cover image**: `cover_1260x1000.png`
+- **Cover image**: `cover_630x500.gif`(움직이는 표지) 또는 `cover_1260x1000.png`(정지)
 - **Screenshots**(순서대로): `00_gameplay.gif` → `03_perfect_streak.jpg` → `04_super_fever.jpg` → `06_result.jpg` → `07_mobile.jpg` → `02_select.jpg` → `01_title.jpg` → `05_all_perfect.jpg`
   (처음 2~3장이 가장 많이 보이므로 움직이는 장면·연출부터)
 - 카메라로 플레이하는 본인 화면을 직접 찍어 맨 앞에 넣으면 이 게임의 특징이 가장 잘 전달됩니다(지금 스크린샷은 모두 터치·키보드 모드).
