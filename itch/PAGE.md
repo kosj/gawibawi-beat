@@ -5,14 +5,17 @@
 
 게임 파일(zip)은 저장소 루트에서 `python3 tools/build_itch.py` 로 만들며, 결과물은 `dist/gawibawi-beat-itch.zip` 입니다.
 
-| 파일 | 용도 |
-|---|---|
-| `cover_630x500.png` | 표지(Cover image) — 영어판, itch 권장 크기 630×500 |
-| `banner_960x300.png` | 페이지 상단 배너(Edit theme → Banner) — 영어판 |
-| `screenshots/*.jpg` | 스크린샷 6장 — 영어 화면(실제 게임, 터치·키보드 모드) |
-| `*_ko.png`, `screenshots_ko/` | 한국어판 표지·배너·스크린샷(필요할 때) |
+| 파일 | 올리는 곳 | 비고 |
+|---|---|---|
+| `cover_1260x1000.png` | Edit game → **Cover image** | 권장 630×500의 2배(같은 비율, 고해상도 화면에서 선명). 작은 판 `cover_630x500.png`도 있음 |
+| `screenshots/00_gameplay.gif` | Edit game → **Screenshots** 맨 앞 | 4초 플레이 움짤(480px, 2.5MB — 스크린샷 3MB 제한 안) |
+| `screenshots/01~07*.jpg` | Edit game → **Screenshots** | 최신 버전 실제 화면(타이틀·곡 선택·PERFECT 연속·50콤보·ALL PERFECT·결과·폰 세로) |
+| `banner_1920x600.png` | Edit theme → **Banner** | 페이지 맨 위 로고(제목 대신 표시). 표시 폭 최대 960~1200px의 2배. 작은 판 `banner_960x300.png` |
+| `page_bg_1920x1080.jpg` | Edit theme → **Background** | 본문 칸 양옆·위로 보이는 무대. 아래로 갈수록 배경색에 녹아듦 |
+| `embed_bg_1920x1080.jpg` | Edit theme → **Embed BG**(게임 실행 전 화면) | 가운데(실행 버튼 자리)는 비워 둠 |
+| `*_ko.*`, `screenshots_ko/` | 한국어 페이지를 따로 만들 때 | |
 
-표지·배너는 `python3 tools/itch_cover.py` 로 다시 만들 수 있습니다.
+그림은 `python3 tools/itch_cover.py`(표지·배너·배경), 스크린샷은 자동 연주로 찍었습니다(`?auto=1`).
 
 ---
 
@@ -26,7 +29,7 @@
 | Classification | Games |
 | Kind of project | **HTML** |
 | Release status | Released (또는 In development) |
-| Pricing | 원하는 대로 (무료면 No payments) |
+| Pricing | **No payments**(VARCO 생성물의 상업적 이용 권리를 확인하기 전까지). 확인 뒤에는 **Donate**, 제안 금액 $2 |
 
 ## 2. 파일 올리기 (Uploads)
 
@@ -71,26 +74,56 @@ itch.io는 게임을 iframe 안에 띄웁니다. 브라우저나 itch 설정에 
 - **Code** — 게임 코드(Claude로 작성)
 - **Text & Dialog** — 아래 페이지 설명·게임 안 영어 문구를 그대로 쓴다면 체크
 
-## 6. 이미지
+## 6. 이미지 (Edit game)
 
-- **Cover image**: `cover_630x500.png`
-- **Screenshots**: `screenshots/` 폴더의 jpg 6장(순서대로)
-- **Banner**: Edit theme → Banner image → `banner_960x300.png`
-- 카메라로 플레이하는 본인 화면을 직접 캡처해 스크린샷 맨 앞에 넣으면 이 게임의 특징이 가장 잘 전달됩니다(지금 스크린샷은 모두 터치·키보드 모드입니다).
+- **Cover image**: `cover_1260x1000.png`
+- **Screenshots**(순서대로): `00_gameplay.gif` → `03_perfect_streak.jpg` → `04_super_fever.jpg` → `06_result.jpg` → `07_mobile.jpg` → `02_select.jpg` → `01_title.jpg` → `05_all_perfect.jpg`
+  (처음 2~3장이 가장 많이 보이므로 움직이는 장면·연출부터)
+- 카메라로 플레이하는 본인 화면을 직접 찍어 맨 앞에 넣으면 이 게임의 특징이 가장 잘 전달됩니다(지금 스크린샷은 모두 터치·키보드 모드).
 
-### 테마 색 (Edit theme)
+## 7. 테마 (게임 페이지에서 **Edit theme**)
 
-| 항목 | 색 |
+게임 화면과 같은 밤 무대·네온 색으로 맞췄습니다.
+
+**Layout**
+
+| 항목 | 값 |
 |---|---|
-| Background | `#0b0720` |
-| Inner background | `#160c34` |
-| Text | `#ffffff` |
-| Link | `#35e0ff` |
-| Button | `#ff3fa4` |
+| Screenshots | **Auto**(게임이 페이지에 들어가 있으면 한 칸 배치로, 스크린샷은 본문 아래) |
+
+**Colors**
+
+| 항목 | 값 | 쓰임 |
+|---|---|---|
+| BG (페이지 배경) | `#0b0720` | 게임 바깥 배경과 같은 밤색 |
+| BG2 (본문 칸) | `#160c34` | 게임 패널색 |
+| BG2 Alpha(More options) | **92%** | 배경 무대가 살짝 비침 |
+| Text | `#ece6ff` | 순백보다 눈이 덜 부심 |
+| Link | `#35e0ff` | 게임의 '보' 색(하늘) |
+| Buttons | `#ff3fa4` (버튼 글자 흰색) | 게임의 시작 버튼 분홍 |
+| Headers | `#ffd23f` | 콤보·PERFECT 금색 |
+
+**Fonts**(Google Fonts에서 고름)
+
+| 항목 | 값 |
+|---|---|
+| Headers | **Russo One**(게임 숫자·제목 글꼴) |
+| Body | **Jua**(게임 UI 글꼴, 한국어도 지원) |
+| Font size | 기본(가독성이 나쁘면 한 단계 크게) |
+
+**Images**
+
+| 항목 | 파일 | 설정 |
+|---|---|---|
+| Banner | `banner_1920x600.png` | Align **Center** |
+| Background | `page_bg_1920x1080.jpg` | Repeat **No repeat**, Align **Center**(위쪽 기준이 있으면 Top), **Fixed** 체크, 크기 옵션이 있으면 **Cover** |
+| Embed BG | `embed_bg_1920x1080.jpg` | 게임 실행 전 화면 배경 |
+
+**Other**: 그림자 옵션이 보이면 **Glow**(분홍)나 Outline 중 취향대로. 저장 전 오른쪽 위 미리보기로 폰 폭에서도 확인하세요.
 
 ---
 
-## 7. 페이지 설명 (Description) — 복사해서 붙여 넣기
+## 8. 페이지 설명 (Description) — 복사해서 붙여 넣기
 
 영어가 먼저, 한국어가 아래에 오도록 했습니다. 한국어가 필요 없으면 구분선 아래를 지우세요.
 
@@ -111,7 +144,9 @@ HOW TO PLAY
 FEATURES
 · 6 songs × 3 difficulties (Easy / Normal / Hard)
 · Load your own music file — the beat is analyzed and a chart is generated automatically
-· Build your combo for FEVER → SUPER FEVER → MAX FEVER effects
+· Build your combo for FEVER → SUPER FEVER → MAX FEVER effects, chain PERFECTs for EXCELLENT → UNSTOPPABLE
+· Live rank while you play, ALL PERFECT / FULL COMBO / NEW RECORD on the result screen
+· Song previews on the select screen, keyboard menu controls
 · Separate timing calibration for camera and touch, note speed, vibration and screen-shake options
 · English / 한국어
 
@@ -122,7 +157,7 @@ TIPS FOR TRACKING
 
 CREDITS
 · Images: generated with VARCO
-· Music "Arcade Groove Adventure I & II", "Neon City Groove I & II", the crowd cheer and announcer voice: generated with VARCO Sound
+· Music "Arcade Groove Adventure I & II", "Neon City Groove I & II", and the crowd cheer: generated with VARCO Sound
 · Music "Rock-Paper Warm-up", "Neon Step", hit and UI sounds: synthesized in code
 · Hand tracking: MediaPipe Hand Landmarker (Apache License 2.0)
 · Fonts: Jua, Black Han Sans, Russo One (SIL Open Font License 1.1)

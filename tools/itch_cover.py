@@ -1,5 +1,6 @@
-# itch.io 표지(630x500)와 배너(960x300)를 게임 에셋으로 합성한다.  사용법: python3 tools/itch_cover.py  (Pillow 필요)
-# 영어판(기본): cover_630x500.png, banner_960x300.png / 한국어판: *_ko.png
+# itch.io 페이지 그림을 게임 에셋으로 합성한다.  사용법: python3 tools/itch_cover.py  (Pillow 필요)
+# 표지 630x500(+2배 1260x1000), 배너 960x300(+2배 1920x600), 페이지 배경 1920x1080, 게임 실행 전 배경(Embed BG) 1920x1080
+# 영어판(기본) / 한국어판: *_ko
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import os
@@ -10,7 +11,7 @@ FONT_BOLD = '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc'
 KR = 1  # ttc 안의 한국어 글꼴 번호(JP=0, KR=1, SC=2, TC=3, HK=4)
 
 
-GAME_FONT = G + 'assets/fonts/'
+GAME_FONT = G + 'assets/fonts/full/'  # 게임에 든 전체 글꼴(줄인 글꼴에는 없는 글자가 있을 수 있다)
 
 
 def font(path, size):
@@ -101,41 +102,89 @@ LANG = {
 }
 
 
-def make_cover(L):
-    W, H = 630, 500
-    bg = cover_crop(Image.open(G + 'tools/art-src/bg_stage.jpg').convert('RGB'), W, H, 0.55).convert('RGBA')
-    dim = Image.new('RGBA', (W, H), (12, 6, 34, 70))
-    bg.alpha_composite(dim)
+def stage(W, H, fy, dim):
+    bg = cover_crop(Image.open(G + 'tools/art-src/bg_stage.jpg').convert('RGB'), W, H, fy).convert('RGBA')
+    bg.alpha_composite(Image.new('RGBA', (W, H), (12, 6, 34, dim)))
+    return bg
+
+
+def save(img, name, jpg=False):
+    if jpg:
+        img.convert('RGB').save(OUT + name, quality=86, optimize=True, progressive=True)
+    else:
+        img.convert('RGB').save(OUT + name)
+    print(name, img.size, os.path.getsize(OUT + name) // 1024, 'KB')
+
+
+def make_cover(L, k=1):
+    W, H = 630 * k, 500 * k
+    bg = stage(W, H, 0.55, 70)
     # 무대 중앙 스포트라이트
     spot = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(spot).ellipse((W * 0.18, H * 0.42, W * 0.82, H * 1.05), fill=(255, 90, 200, 70))
-    bg.alpha_composite(spot.filter(ImageFilter.GaussianBlur(40)))
-    title(bg, L['name'], W // 2, 30, L['cover_size'], L['cover_sub'], 26, L['tf'], L['sf'])
-    m = sprite('mascot_happy', 230)
-    glow_paste(bg, m, (W // 2 - 115, 250), (255, 63, 164, 255), 18)
+    bg.alpha_composite(spot.filter(ImageFilter.GaussianBlur(40 * k)))
+    title(bg, L['name'], W // 2, 30 * k, L['cover_size'] * k, L['cover_sub'], 26 * k, L['tf'], L['sf'])
+    m = sprite('mascot_happy', 230 * k)
+    glow_paste(bg, m, (W // 2 - 115 * k, 250 * k), (255, 63, 164, 255), 18 * k)
     for name, (x, y), col, sz in (
         ('hand_rock', (40, 300), (255, 92, 122, 255), 130),
-        ('hand_scissors', (W - 170, 280), (255, 210, 63, 255), 130),
-        ('hand_paper', (W - 140, 168), (53, 224, 255, 255), 104),
+        ('hand_scissors', (630 - 170, 280), (255, 210, 63, 255), 130),
+        ('hand_paper', (630 - 140, 168), (53, 224, 255, 255), 104),
     ):
-        glow_paste(bg, sprite(name, sz), (x, y), col, 12)
-    bg.convert('RGB').save(OUT + 'cover_630x500%s.png' % L['suffix'], optimize=True)
+        glow_paste(bg, sprite(name, sz * k), (x * k, y * k), col, 12 * k)
+    save(bg, 'cover_%dx%d%s.png' % (W, H, L['suffix']))
 
 
-def make_banner(L):
-    W, H = 960, 300
-    bg = cover_crop(Image.open(G + 'tools/art-src/bg_stage.jpg').convert('RGB'), W, H, 0.45).convert('RGBA')
-    bg.alpha_composite(Image.new('RGBA', (W, H), (12, 6, 34, 90)))
-    title(bg, L['name'], W // 2, 44, L['banner_size'], L['banner_sub'], 26, L['tf'], L['sf'])
+def make_banner(L, k=1):
+    W, H = 960 * k, 300 * k
+    bg = stage(W, H, 0.45, 90)
+    title(bg, L['name'], W // 2, 44 * k, L['banner_size'] * k, L['banner_sub'], 26 * k, L['tf'], L['sf'])
     for name, (x, y), col in (
         ('hand_rock', (40, 90), (255, 92, 122, 255)),
-        ('hand_scissors', (W - 170, 70), (255, 210, 63, 255)),
+        ('hand_scissors', (960 - 170, 70), (255, 210, 63, 255)),
     ):
-        glow_paste(bg, sprite(name, 130), (x, y), col, 12)
-    bg.convert('RGB').save(OUT + 'banner_960x300%s.png' % L['suffix'], optimize=True)
+        glow_paste(bg, sprite(name, 130 * k), (x * k, y * k), col, 12 * k)
+    save(bg, 'banner_%dx%d%s.png' % (W, H, L['suffix']))
 
 
-for L in LANG.values():
-    make_cover(L)
-    make_banner(L)
-print('ok')
+def make_page_bg():
+    # 페이지 배경(테마 Background): 가운데 960px은 본문 칸에 가려지고 양옆과 위쪽만 보인다.
+    # 위는 무대, 아래로 갈수록 테마 배경색(#0b0720)으로 녹아든다. 고정(fixed) + 가운데 정렬로 쓴다
+    W, H = 1920, 1080
+    bg = cover_crop(Image.open(G + 'tools/art-src/bg_stage.jpg').convert('RGB'), W, H, 0.4)
+    bg = bg.filter(ImageFilter.GaussianBlur(3)).convert('RGBA')
+    bg.alpha_composite(Image.new('RGBA', (W, H), (11, 7, 32, 120)))
+    fade = Image.new('L', (1, H))
+    for y in range(H):
+        fade.putpixel((0, y), int(255 * max(0.0, min(1.0, (y - H * 0.45) / (H * 0.5))) ** 1.4))
+    bottom = Image.new('RGBA', (W, H), (11, 7, 32, 255))
+    bottom.putalpha(fade.resize((W, H)))
+    bg.alpha_composite(bottom)
+    save(bg, 'page_bg_1920x1080.jpg', jpg=True)
+
+
+def make_embed_bg(L):
+    # 게임 실행 전 화면(Click to play의 배경, 테마의 Embed BG): 가운데에 itch.io 실행 버튼이 올라온다 → 가운데는 비운다
+    W, H = 1920, 1080
+    bg = stage(W, H, 0.5, 110)
+    spot = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(spot).ellipse((W * 0.3, H * 0.35, W * 0.7, H * 0.8), fill=(255, 90, 200, 60))
+    bg.alpha_composite(spot.filter(ImageFilter.GaussianBlur(90)))
+    title(bg, L['name'], W // 2, 70, L['banner_size'] * 2, L['banner_sub'], 46, L['tf'], L['sf'])
+    glow_paste(bg, sprite('mascot_happy', 360), (W // 2 - 180, H - 400), (255, 63, 164, 255), 26)
+    for name, (x, y), col, sz in (
+        ('hand_rock', (150, 560), (255, 92, 122, 255), 300),
+        ('hand_paper', (W - 470, 400), (53, 224, 255, 255), 260),
+        ('hand_scissors', (W - 400, 700), (255, 210, 63, 255), 260),
+    ):
+        glow_paste(bg, sprite(name, sz), (x, y), col, 22)
+    save(bg, 'embed_bg_1920x1080%s.jpg' % L['suffix'], jpg=True)
+
+
+if __name__ == '__main__':
+    for L in LANG.values():
+        for k in (1, 2):
+            make_cover(L, k)
+            make_banner(L, k)
+        make_embed_bg(L)
+    make_page_bg()
