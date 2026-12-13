@@ -30,7 +30,7 @@
 | Classification | Games |
 | Kind of project | **HTML** |
 | Release status | Released (또는 In development) |
-| Pricing | **No payments**(VARCO 생성물의 상업적 이용 권리를 확인하기 전까지). 확인 뒤에는 **Donate**, 제안 금액 $2 |
+| Pricing | **Donate**, 제안 금액 $2 (VARCO 생성물의 상업적 이용은 2026년 12월 NC AI에 확인받음. 브라우저 게임은 itch에서 후원만 받을 수 있다) |
 
 ## 2. 파일 올리기 (Uploads)
 

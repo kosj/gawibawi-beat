@@ -136,4 +136,4 @@
 - 음악 "가위바위 워밍업", "네온 스텝", 타격·UI 효과음: 코드로 직접 합성
 - 손 인식: MediaPipe Hand Landmarker (Apache-2.0)
 - 글꼴: Jua, Black Han Sans, Russo One (SIL OFL 1.1, `assets/fonts/OFL.txt`). Russo One은 예약 글꼴 이름이 있어 원본 TTF를 그대로 씁니다.
-- 라이선스 전체 목록과 주의점: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). VARCO 생성물의 상업적 이용은 생성에 쓴 VARCO 요금제를 따릅니다.
+- 라이선스 전체 목록과 주의점: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). VARCO 생성물은 2026년 12월 NC AI에 이 게임에서의 상업적 이용 가능을 확인받았습니다.
