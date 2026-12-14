@@ -21,7 +21,7 @@ a = ap.parse_args()
 if a.fetch:
     os.makedirs(os.path.join(a.fetch, 'img'), exist_ok=True)
     tgz = urllib.request.urlopen('https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.14.tgz').read()
-    tarfile.open(fileobj=io.BytesIO(tgz)).extractall(a.fetch)
+    tarfile.open(fileobj=io.BytesIO(tgz)).extractall(a.fetch, filter='data')
     urllib.request.urlretrieve('https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', os.path.join(a.fetch, 'full.task'))
     for n in IMAGES:
         urllib.request.urlretrieve('https://storage.googleapis.com/mediapipe-assets/%s.jpg' % n, os.path.join(a.fetch, 'img', n + '.jpg'))
