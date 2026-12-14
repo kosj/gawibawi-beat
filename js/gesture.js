@@ -1,6 +1,8 @@
 // 손 동작 인식: MediaPipe Hand Landmarker(21개 관절) → 가위/바위/보 분류 → 레인별 입력 이벤트.
 // gesture.live 와 같은 방식(웹캠 + MediaPipe 손 랜드마크 + 손가락 펴짐 판정)입니다.
 
+import { LightRescue } from './light-fix.js';
+
 const MP_VERSION = '0.10.14';
 // 라이브러리는 공식 CDN. 바꾸려면 index.html에서 window.RPB_MEDIAPIPE = { bundle, wasm, model, modelFull } 로 덮어쓴다.
 // 모델: 기본은 게임과 함께 올린 '빠른' 모델(관절 모델만 MediaPipe lite 크기, tools/build_lite_task.py),
@@ -134,6 +136,8 @@ export class HandTracker {
     this.delegate = '';
     this.numHands = 2;
     this.modelKind = 'fast'; // 'fast'(기본, 빠른 모델) | 'full'(공식 정밀 모델) — 실제로 쓰는 모델
+    this.lightFix = '';      // 마지막 프레임에 쓴 빛 보정('' = 원본, js/light-fix.js)
+    this._rescue = null;     // 메인 스레드로 인식할 때 쓰는 빛 보정
     this.detections = 0;   // 현재 처리 방식에서 손이 잡힌 프레임 수
     this.framesSince = 0;  // 현재 처리 방식으로 처리한 프레임 수
     this._soloLane = 0;
@@ -163,6 +167,7 @@ export class HandTracker {
       this._busy = false;
       if (m.skipped) return;
       this.detectMs = this.detectMs ? this.detectMs * 0.9 + m.ms * 0.1 : m.ms;
+      this.lightFix = m.light || '';
       this._handle(m, m.capT);
       this._adaptSize();
       // 처리하는 동안 새 카메라 프레임이 왔으면 다음 프레임을 기다리지 않고 바로 보낸다(쉬는 시간 없이)
@@ -440,7 +445,11 @@ export class HandTracker {
     this._grabFrame();
     let res;
     const t0 = performance.now();
-    try { res = this.landmarker.detectForVideo(this.frame, now); } catch (e) { this.lastError = e.message || String(e); return; }
+    if (!this._rescue) this._rescue = new LightRescue();
+    try {
+      res = this.landmarker.detectForVideo(this._rescue.input(this.frame), now);
+      this._rescue.report(!!(res.landmarks && res.landmarks.length)); this.lightFix = this._rescue.used;
+    } catch (e) { this.lastError = e.message || String(e); return; }
     const ms = performance.now() - t0;
     this.detectMs = this.detectMs ? this.detectMs * 0.9 + ms * 0.1 : ms;
     this._handle(res, captureTime || now - 70);

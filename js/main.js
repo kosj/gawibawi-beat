@@ -1472,7 +1472,7 @@ function drawFps(dt) {
     fpsTxt = `${Math.round(1 / frameAvg)} FPS · ${DPR.toFixed(2)}x`;
     if (tracker && S.mode === 'camera') {
       const f = tracker.frame, v = tracker.video;
-      fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate} ${tracker.modelKind}`;
+      fpsTxt += ` · track ${Math.round(tracker.fps)}/s ${Math.round(tracker.detectMs)}ms ${tracker.useWorker ? 'worker' : 'main'} ${tracker.delegate} ${tracker.modelKind}${tracker.lightFix ? ' light:' + tracker.lightFix : ''}`;
       fpsTxt += `\nhands ${tracker.detections}/${tracker.frames} · cam ${v ? v.videoWidth + 'x' + v.videoHeight : '-'} → ${f ? f.width + 'x' + f.height : '-'}`;
       if (tracker.lastError) fpsTxt += `\nerr ${String(tracker.lastError).slice(0, 48)}`;
     }

@@ -8,9 +8,13 @@
 //   {id, op:'delegate', value}  {id, ok, delegate}
 //   {id, op:'hands', value}     {id, ok}
 //   {id, op:'model', value}     {id, ok, model}       (value: 모델 주소)
-//   {op:'frame', bitmap, capT}  {op:'result', capT, landmarks, worldLandmarks, ms} | {op:'frameError', error}
+//   {op:'frame', bitmap, capT}  {op:'result', capT, landmarks, worldLandmarks, ms, light} | {op:'frameError', error}
+//                               light: 빛 보정을 썼으면 그 이름('clahe' | 'gamma' | 'stretch'), 아니면 '' (js/light-fix.js)
+
+import { LightRescue } from './light-fix.js';
 
 let mp = null, fileset = null, landmarker = null, cfg = null, delegate = '';
+const rescue = new LightRescue(); // 손을 계속 못 찾을 때만 보정본을 넣어 본다
 let loaderJs = ''; // wasm 로더 스크립트 본문(인식기를 새로 만들 때마다 다시 실행해야 한다)
 let lastTs = 0;
 
@@ -99,10 +103,12 @@ self.onmessage = async (ev) => {
     if (!landmarker) { try { m.bitmap.close(); } catch (e) {} reply({ op: 'result', capT: m.capT, landmarks: [], worldLandmarks: [], ms: 0, skipped: true }); return; }
     const t0 = performance.now();
     try {
-      const res = landmarker.detectForVideo(m.bitmap, ts());
+      const src = rescue.input(m.bitmap);
+      const res = landmarker.detectForVideo(src, ts());
+      rescue.report(!!(res.landmarks && res.landmarks.length));
       // 결과는 평범한 숫자 배열로 바꿔 보낸다(복사 비용이 작다)
       const pack = (arr) => (arr || []).map((h) => h.map((p) => ({ x: p.x, y: p.y, z: p.z })));
-      reply({ op: 'result', capT: m.capT, landmarks: pack(res.landmarks), worldLandmarks: pack(res.worldLandmarks), ms: performance.now() - t0 });
+      reply({ op: 'result', capT: m.capT, landmarks: pack(res.landmarks), worldLandmarks: pack(res.worldLandmarks), ms: performance.now() - t0, light: rescue.used });
     } catch (e) {
       reply({ op: 'frameError', capT: m.capT, error: String(e && e.message || e) });
     } finally { try { m.bitmap.close(); } catch (e) {} }
